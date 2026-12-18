@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a reproducible defect or regression in WebCompliance Scanner
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Description
+      description: Concise description of what happened vs. expected behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Backend API / FastAPI
+        - Scanner / Playwright Engine
+        - Compliance Rules Engine (HIPAA/GDPR)
+        - Frontend UI (React/TypeScript)
+        - Docker / Deployment
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Use only local or RFC 2606 example domains (never paste real PHI, PII, or credentials).
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Docker vs manual setup, Python/Node versions.

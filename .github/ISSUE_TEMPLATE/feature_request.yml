@@ -1,0 +1,18 @@
+name: Feature Request
+description: Propose a new compliance check, reporting enhancement, or platform improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Proposed Feature
+      description: Describe the capability and regulatory or security rationale.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Compliance & Privacy Impact
+      description: Confirm whether checks are automated, semi-automated, or manual and how local-first privacy is preserved.
+    validations:
+      required: true

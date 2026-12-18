@@ -1,0 +1,55 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    APP_PROJECT_ROOT=/data
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    libnss3 \
+    libnspr4 \
+    libatk1.0-0 \
+    libatk-bridge2.0-0 \
+    libcups2 \
+    libdrm2 \
+    libdbus-1-3 \
+    libxkbcommon0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxrandr2 \
+    libgbm1 \
+    libasound2 \
+    libpango-1.0-0 \
+    libcairo2 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements-lock.txt /app/backend/requirements-lock.txt
+RUN pip install --upgrade pip && pip install -r /app/backend/requirements-lock.txt \
+    && playwright install chromium
+
+COPY backend /app/backend
+COPY worker /app/worker
+COPY deployment/docker/backend-entrypoint.sh /app/backend-entrypoint.sh
+
+RUN groupadd --gid 10001 appgroup \
+    && useradd --uid 10001 --gid appgroup --shell /bin/sh --create-home appuser \
+    && mkdir -p /data/local-data/database /data/local-data/scans /data/local-data/evidence /data/local-data/reports /data/local-data/logs \
+    && chmod +x /app/backend-entrypoint.sh \
+    && chown -R appuser:appgroup /app /data /ms-playwright
+
+ENV PYTHONPATH=/app/backend
+
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" || exit 1
+
+ENTRYPOINT ["/app/backend-entrypoint.sh"]

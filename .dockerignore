@@ -1,0 +1,37 @@
+# Version control & secrets
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Local runtime state & sensitive assessment data
+local-data/database/*
+local-data/scans/*
+local-data/evidence/*
+local-data/reports/*
+local-data/logs/*
+!local-data/**/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Python artifacts
+backend/.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Node artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

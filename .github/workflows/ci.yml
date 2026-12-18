@@ -1,0 +1,100 @@
+name: CI Verification & Security Checks
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-test-and-lint:
+    name: Backend Lint, Migrations & Pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-lock.txt
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          pip install --upgrade pip
+          pip install -r requirements-lock.txt
+      - name: Run Ruff linter
+        run: |
+          cd backend
+          ruff check app tests
+      - name: Verify Alembic migrations
+        run: |
+          cd backend
+          DATABASE_PATH=/tmp/ci_alembic.sqlite alembic upgrade head
+      - name: Run Pytest suite
+        run: |
+          cd backend
+          pytest -v
+
+  frontend-test-and-build:
+    name: Frontend Tests, Typecheck, Build & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: |
+          cd frontend
+          npm ci
+      - name: Run npm vulnerability audit
+        run: |
+          cd frontend
+          npm audit --audit-level=high
+      - name: Run Vitest suite
+        run: |
+          cd frontend
+          npm run test
+      - name: Run TypeScript typecheck
+        run: |
+          cd frontend
+          npm run typecheck
+      - name: Build production bundle
+        run: |
+          cd frontend
+          npm run build
+
+  dependency-and-secret-scan:
+    name: Python Vulnerability, License & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run pip-audit against requirements
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements-lock.txt
+      - name: Scan repository for leaked secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-and-compose-validation:
+    name: Validate Docker Compose & Image Builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose syntax
+        run: |
+          JWT_SECRET_KEY=ci-validation-only-secret-key-at-least-32-chars docker compose config -q
+      - name: Build Backend Docker Image
+        run: docker build -f deployment/docker/Dockerfile.backend -t webcompliance-backend:ci .
+      - name: Build Frontend Docker Image
+        run: docker build -f deployment/docker/Dockerfile.frontend -t webcompliance-frontend:ci .

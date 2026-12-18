@@ -1,0 +1,47 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Sensitive Local Data (scans, evidence, reports, logs, SQLite databases)
+local-data/scans/*
+local-data/evidence/*
+local-data/reports/*
+local-data/logs/*
+local-data/database/*
+!local-data/**/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

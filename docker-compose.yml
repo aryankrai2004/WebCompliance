@@ -1,0 +1,116 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.backend
+    container_name: webcompliance-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_NAME: ${APP_NAME:-WebCompliance Scanner}
+      APP_PROJECT_ROOT: /data
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
+      ENABLE_OPENAPI_DOCS: ${ENABLE_OPENAPI_DOCS:-true}
+      SECURITY_HEADERS_ENABLED: ${SECURITY_HEADERS_ENABLED:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env before running docker compose}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-480}
+      WORKER_MODE: external
+      SCHEDULER_ENABLED: "false"
+      DATABASE_PATH: /data/local-data/database/webcompliance.sqlite
+      SCANS_DIR: /data/local-data/scans
+      EVIDENCE_DIR: /data/local-data/evidence
+      REPORTS_DIR: /data/local-data/reports
+      LOGS_DIR: /data/local-data/logs
+      LOCAL_PRIVACY_MODE_ENABLED: ${LOCAL_PRIVACY_MODE_ENABLED:-true}
+      BLOCK_EXTERNAL_TELEMETRY: ${BLOCK_EXTERNAL_TELEMETRY:-true}
+      DISABLE_EXTERNAL_AI: ${DISABLE_EXTERNAL_AI:-true}
+      REDACT_SENSITIVE_EVIDENCE: ${REDACT_SENSITIVE_EVIDENCE:-true}
+      ALLOW_PRIVATE_IP_TARGETS: ${ALLOW_PRIVATE_IP_TARGETS:-false}
+      ALLOWED_TARGET_PORTS: ${ALLOWED_TARGET_PORTS:-80,443}
+      MAX_CRAWL_PAGES: ${MAX_CRAWL_PAGES:-200}
+      MAX_CRAWL_DEPTH: ${MAX_CRAWL_DEPTH:-5}
+      SCANNER_RATE_LIMIT_RPS: ${SCANNER_RATE_LIMIT_RPS:-4.0}
+      MAX_HTTP_RESPONSE_BYTES: ${MAX_HTTP_RESPONSE_BYTES:-2000000}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      ZAP_ENABLED: ${ZAP_ENABLED:-false}
+      ZAP_BASE_URL: ${ZAP_BASE_URL:-http://127.0.0.1:8080}
+      ZAP_API_KEY: ${ZAP_API_KEY:-}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - webcompliance_data:/data/local-data
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  worker:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.backend
+    container_name: webcompliance-worker
+    restart: unless-stopped
+    entrypoint: ["python", "/app/worker/run_worker.py"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_PROJECT_ROOT: /data
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env before running docker compose}
+      WORKER_MODE: external
+      SCHEDULER_ENABLED: "true"
+      WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-2.0}
+      DATABASE_PATH: /data/local-data/database/webcompliance.sqlite
+      SCANS_DIR: /data/local-data/scans
+      EVIDENCE_DIR: /data/local-data/evidence
+      REPORTS_DIR: /data/local-data/reports
+      LOGS_DIR: /data/local-data/logs
+      LOCAL_PRIVACY_MODE_ENABLED: ${LOCAL_PRIVACY_MODE_ENABLED:-true}
+      BLOCK_EXTERNAL_TELEMETRY: ${BLOCK_EXTERNAL_TELEMETRY:-true}
+      DISABLE_EXTERNAL_AI: ${DISABLE_EXTERNAL_AI:-true}
+      REDACT_SENSITIVE_EVIDENCE: ${REDACT_SENSITIVE_EVIDENCE:-true}
+      ALLOW_PRIVATE_IP_TARGETS: ${ALLOW_PRIVATE_IP_TARGETS:-false}
+      ALLOWED_TARGET_PORTS: ${ALLOWED_TARGET_PORTS:-80,443}
+      MAX_CRAWL_PAGES: ${MAX_CRAWL_PAGES:-200}
+      MAX_CRAWL_DEPTH: ${MAX_CRAWL_DEPTH:-5}
+      SCANNER_RATE_LIMIT_RPS: ${SCANNER_RATE_LIMIT_RPS:-4.0}
+      MAX_HTTP_RESPONSE_BYTES: ${MAX_HTTP_RESPONSE_BYTES:-2000000}
+      ZAP_ENABLED: ${ZAP_ENABLED:-false}
+      ZAP_BASE_URL: ${ZAP_BASE_URL:-http://127.0.0.1:8080}
+      ZAP_API_KEY: ${ZAP_API_KEY:-}
+    volumes:
+      - webcompliance_data:/data/local-data
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /
+    container_name: webcompliance-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  webcompliance_data:
