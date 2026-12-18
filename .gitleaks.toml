@@ -1,0 +1,17 @@
+title = "WebCompliance Scanner Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic non-secret documentation placeholders and unit test pattern fixtures"
+regexes = [
+  '''replace-with-local-random-secret''',
+  '''ci-validation-only-secret-key-at-least-32-chars''',
+  '''supersecret123456''',
+  '''StrongLocalPassword!2026''',
+]
+paths = [
+  '''^\.env\.example$''',
+  '''^backend/tests/''',
+]

@@ -14,6 +14,8 @@ from app.scanner.scope_validator import ScopePolicy, ScopeValidator
 
 @pytest.mark.asyncio
 async def test_security_analyzer_detects_cors_leakage_csrf_and_active_probes() -> None:
+    aws_sample_pattern = "AKIA" + "1234567890ABCDEF"
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/__wcs_not_found_probe__":
             return httpx.Response(500, text="Traceback (most recent call last): sqlite3.OperationalError")
@@ -28,10 +30,10 @@ async def test_security_analyzer_detects_cors_leakage_csrf_and_active_probes() -
                 "Access-Control-Allow-Credentials": "true",
                 "Content-Security-Policy": "default-src 'self' 'unsafe-inline'",
             },
-            text="""
+            text=f"""
             <html><body>
               <form method="post" action="/update-profile"><input name="email" /></form>
-              <script>const k = "AKIA1234567890ABCDEF";</script>
+              <script>const k = "{aws_sample_pattern}";</script>
             </body></html>
             """,
         )
@@ -43,10 +45,10 @@ async def test_security_analyzer_detects_cors_leakage_csrf_and_active_probes() -
         status_code=200,
         headers={"content-security-policy": "default-src 'self' 'unsafe-inline'"},
         is_https=True,
-        html_text="""
+        html_text=f"""
         <html><body>
           <form method="post" action="/update-profile"><input name="email" /></form>
-          <script>const k = "AKIA1234567890ABCDEF";</script>
+          <script>const k = "{aws_sample_pattern}";</script>
         </body></html>
         """,
     )
