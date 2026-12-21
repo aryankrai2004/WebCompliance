@@ -5,6 +5,7 @@ import { ROUTES } from '../../constants/routes';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { ControlCheckItem } from '../../types/compliance';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { DetailsDrawer } from '../../components/common/DetailsDrawer';
@@ -20,6 +21,8 @@ export const HipaaAssessmentPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch, 'hipaa_controls');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [selectedControl, setSelectedControl] = useState<ControlCheckItem | null>(null);

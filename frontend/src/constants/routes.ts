@@ -5,6 +5,7 @@ export const ROUTES = {
   NEW_SCAN: '/scan/new',
   SCAN_EXECUTION: '/scan/execution',
   SCAN_HISTORY: '/history',
+  SEARCH_HISTORY: '/search-history',
   SCHEDULES: '/schedules',
   HIPAA: '/hipaa',
   GDPR: '/gdpr',
@@ -16,6 +17,9 @@ export const ROUTES = {
   SETTINGS: '/settings',
   HELP: '/help',
   AUTH: '/auth',
+  LOGIN: '/login',
+  REGISTER: '/register',
+  PROFILE: '/profile',
 } as const;
 
 export const PAGE_TITLES: Record<string, string> = {
@@ -25,6 +29,7 @@ export const PAGE_TITLES: Record<string, string> = {
   [ROUTES.NEW_SCAN]: 'New Website Assessment',
   [ROUTES.SCAN_EXECUTION]: 'Scan Execution',
   [ROUTES.SCAN_HISTORY]: 'Scan History',
+  [ROUTES.SEARCH_HISTORY]: 'Search History',
   [ROUTES.SCHEDULES]: 'Schedules & Retest Compare',
   [ROUTES.HIPAA]: 'HIPAA Assessment',
   [ROUTES.GDPR]: 'GDPR Assessment',
@@ -35,5 +40,8 @@ export const PAGE_TITLES: Record<string, string> = {
   [ROUTES.REPORTS]: 'Reports',
   [ROUTES.SETTINGS]: 'Settings & Privacy',
   [ROUTES.HELP]: 'Help & Documentation',
-  [ROUTES.AUTH]: 'Local Auditor Sign-In',
+  [ROUTES.AUTH]: 'Account Sign-In',
+  [ROUTES.LOGIN]: 'Sign In',
+  [ROUTES.REGISTER]: 'Create Account',
+  [ROUTES.PROFILE]: 'User Profile & Sessions',
 };

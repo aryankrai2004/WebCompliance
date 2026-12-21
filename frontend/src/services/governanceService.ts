@@ -2,7 +2,6 @@ import { API_ENDPOINTS } from '../constants/apiEndpoints';
 import type {
   AppNotification,
   ApplicabilityRecord,
-  AuthUser,
   DsarRecord,
   FindingComment,
   FindingHistoryItem,
@@ -12,43 +11,14 @@ import type {
   ScanScheduleRecord,
   SecurityAlert,
 } from '../types/compliance';
-import { apiConfig, apiRequest, setVolatileAccessToken } from './apiClient';
+import { apiConfig, apiRequest } from './apiClient';
+import { authService } from './authService';
 
 export const governanceService = {
-  // --- Auth ---
-  async register(input: {
-    username: string;
-    email: string;
-    full_name: string;
-    password: string;
-  }): Promise<{ access_token: string; user: AuthUser }> {
-    const res = await apiRequest<{ access_token: string; user: AuthUser }>(
-      API_ENDPOINTS.AUTH_REGISTER,
-      { method: 'POST', body: JSON.stringify(input) },
-    );
-    setVolatileAccessToken(res.access_token);
-    return res;
-  },
-
-  async login(input: {
-    username: string;
-    password: string;
-  }): Promise<{ access_token: string; user: AuthUser }> {
-    const res = await apiRequest<{ access_token: string; user: AuthUser }>(
-      API_ENDPOINTS.AUTH_LOGIN,
-      { method: 'POST', body: JSON.stringify(input) },
-    );
-    setVolatileAccessToken(res.access_token);
-    return res;
-  },
-
-  async logout(): Promise<void> {
-    try {
-      await apiRequest(API_ENDPOINTS.AUTH_LOGOUT, { method: 'POST' });
-    } finally {
-      setVolatileAccessToken(null);
-    }
-  },
+  // --- Auth (delegated to centralized authService) ---
+  register: authService.register,
+  login: authService.login,
+  logout: authService.logout,
 
   // --- Projects ---
   async listProjects(): Promise<ProjectRecord[]> {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, ChevronDown, HelpCircle, Menu, Settings, Trash2 } from 'lucide-react';
+import { Bell, ChevronDown, HelpCircle, LogOut, Menu, Search, Settings, Trash2, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { PAGE_TITLES, ROUTES } from '../../constants/routes';
 import { useAppState } from '../../context/AppStateContext';
@@ -14,6 +14,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileMenu }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const {
+    authUser,
+    logout,
     activeExecution,
     settings,
     systemHealth,
@@ -44,13 +46,21 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileMenu }) => {
         ? 'bg-warning'
         : 'bg-light-secondary';
 
-  const auditorName = settings?.auditorName || 'Auditor';
+  const auditorName = authUser?.full_name || settings?.auditorName || 'Auditor';
   const initials = auditorName
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
+
+  const handleLogoutClick = async () => {
+    setProfileOpen(false);
+    if (logout) {
+      await logout();
+    }
+    navigate(ROUTES.LOGIN, { replace: true });
+  };
 
   return (
     <header className="h-16 bg-light-surface-container-lowest border-b border-light-outline-variant px-gutter-md lg:px-gutter-lg flex items-center justify-between gap-gutter-md sticky top-0 z-30">
@@ -214,26 +224,42 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileMenu }) => {
               {initials || 'AU'}
             </span>
             <span className="hidden sm:inline font-body text-label-md text-light-on-surface">
-              Auditor
+              {authUser?.full_name || 'Auditor'}
             </span>
             <ChevronDown className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
           </button>
 
           {profileOpen ? (
-            <div className="absolute right-0 mt-2 w-56 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xs flex flex-col z-40">
+            <div className="absolute right-0 mt-2 w-60 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xs flex flex-col z-40 shadow-md">
               <div className="px-gutter-sm py-gutter-xs border-b border-border-subtle">
-                <div className="font-body text-label-md text-light-on-surface">{auditorName}</div>
+                <div className="font-body text-label-md text-light-on-surface truncate">{auditorName}</div>
                 <div className="font-body text-body-sm text-light-on-surface-variant truncate">
-                  {settings?.organizationName}
+                  {authUser?.email || settings?.organizationName}
                 </div>
               </div>
+              <Link
+                to={ROUTES.PROFILE}
+                onClick={() => setProfileOpen(false)}
+                className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-body text-body-md text-light-on-surface hover:bg-light-surface-container"
+              >
+                <User className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
+                <span>Profile</span>
+              </Link>
               <Link
                 to={ROUTES.SETTINGS}
                 onClick={() => setProfileOpen(false)}
                 className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-body text-body-md text-light-on-surface hover:bg-light-surface-container"
               >
                 <Settings className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
-                <span>Settings &amp; Privacy</span>
+                <span>Account Settings</span>
+              </Link>
+              <Link
+                to={ROUTES.SEARCH_HISTORY}
+                onClick={() => setProfileOpen(false)}
+                className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-body text-body-md text-light-on-surface hover:bg-light-surface-container"
+              >
+                <Search className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
+                <span>Search History</span>
               </Link>
               <Link
                 to={ROUTES.HELP}
@@ -243,6 +269,16 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileMenu }) => {
                 <HelpCircle className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
                 <span>Help &amp; Documentation</span>
               </Link>
+              {authUser ? (
+                <button
+                  type="button"
+                  onClick={() => void handleLogoutClick()}
+                  className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-body text-body-md text-light-error hover:bg-light-error-container text-left border-t border-border-subtle mt-1 pt-2"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  <span>Logout</span>
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

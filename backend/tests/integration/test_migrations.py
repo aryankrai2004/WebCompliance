@@ -53,5 +53,7 @@ def test_alembic_upgrade_head_from_empty_sqlite(tmp_path: Path, monkeypatch) -> 
         "scan_schedules",
         "audit_logs",
         "application_settings",
+        "user_sessions",
+        "search_history",
     }
     assert expected.issubset(tables)

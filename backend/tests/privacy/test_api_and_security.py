@@ -22,6 +22,8 @@ def test_local_jwt_auth_register_login_and_me(api_client) -> None:
             "email": "auditor1@local.test",
             "full_name": "Sample Auditor",
             "password": "StrongLocalPassword!2026",
+            "confirm_password": "StrongLocalPassword!2026",
+            "terms_accepted": True,
         },
     )
     assert reg.status_code == 201
@@ -30,13 +32,16 @@ def test_local_jwt_auth_register_login_and_me(api_client) -> None:
     me = api_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["username"] == "auditor1"
+    assert me.json()["is_verified"] is False
 
+    api_client.cookies.clear()
     unauth = api_client.get("/api/v1/auth/me")
     assert unauth.status_code == 401
 
     logout_res = api_client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {token}"})
     assert logout_res.status_code == 200
 
+    api_client.cookies.clear()
     revoked_me = api_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert revoked_me.status_code == 401
 

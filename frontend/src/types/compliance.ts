@@ -499,4 +499,53 @@ export interface AuthUser {
   full_name: string;
   role: string;
   is_active: boolean;
+  is_verified: boolean;
+  terms_accepted: boolean;
+  created_at: string;
+  updated_at: string;
+  last_login_at?: string | null;
+  search_history_retention_days?: number | null;
+  current_session_id?: string | null;
+}
+
+export interface AuthSessionRecord {
+  id: string;
+  device_name: string;
+  ip_address: string;
+  created_at: string;
+  last_activity_at: string;
+  expires_at: string;
+  revoked_at?: string | null;
+  is_active: boolean;
+  is_current: boolean;
+}
+
+export type SearchHistoryCategory =
+  | 'general'
+  | 'website_lookup'
+  | 'scan_history'
+  | 'findings'
+  | 'projects'
+  | 'hipaa_controls'
+  | 'gdpr_controls'
+  | 'alerts'
+  | 'reports';
+
+export interface SearchHistoryItem {
+  id: string;
+  user_id: string;
+  query: string;
+  category: SearchHistoryCategory | string;
+  project_id?: string | null;
+  scan_id?: string | null;
+  created_at: string;
+}
+
+export interface SearchHistoryListResponse {
+  items: SearchHistoryItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  retention_days?: number | null;
 }

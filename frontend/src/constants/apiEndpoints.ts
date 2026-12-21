@@ -3,7 +3,19 @@ export const API_ENDPOINTS = {
   AUTH_REGISTER: '/api/v1/auth/register',
   AUTH_LOGIN: '/api/v1/auth/login',
   AUTH_LOGOUT: '/api/v1/auth/logout',
+  AUTH_REFRESH: '/api/v1/auth/refresh',
   AUTH_ME: '/api/v1/auth/me',
+  AUTH_VERIFY_EMAIL: '/api/v1/auth/verify-email',
+  AUTH_RESEND_VERIFICATION: '/api/v1/auth/resend-verification',
+  AUTH_SESSIONS: '/api/v1/auth/sessions',
+  AUTH_SESSIONS_OTHERS: '/api/v1/auth/sessions/others',
+  AUTH_SESSION_REVOKE: (sessionId: string) => `/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`,
+  USERS_ME: '/api/v1/users/me',
+  USERS_ME_PASSWORD: '/api/v1/users/me/password',
+  SEARCH_HISTORY: '/api/v1/search-history',
+  SEARCH_HISTORY_DETAIL: (historyId: string) =>
+    `/api/v1/search-history/${encodeURIComponent(historyId)}`,
+  SEARCH_HISTORY_OLDER_THAN: (days: number) => `/api/v1/search-history/older-than/${days}`,
   DASHBOARD_SUMMARY: '/api/v1/dashboard/summary',
   DASHBOARD_SUMMARY_QUERY: (params?: { days?: number; projectId?: string }) => {
     const q = new URLSearchParams();

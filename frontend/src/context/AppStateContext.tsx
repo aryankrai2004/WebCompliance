@@ -27,7 +27,8 @@ import type {
   SecurityAlert,
   SystemHealth,
 } from '../types/compliance';
-import { apiConfig } from '../services/apiClient';
+import { apiConfig, registerSessionExpiredHandler } from '../services/apiClient';
+import { authService } from '../services/authService';
 import { scanService } from '../services/scanService';
 import { hipaaService } from '../services/hipaaService';
 import { gdprService } from '../services/gdprService';
@@ -43,8 +44,12 @@ interface AppStateContextValue {
   errorMessage: string | null;
   reloadAll: (params?: { days?: number; projectId?: string }) => Promise<void>;
 
+  authStatus: 'checking' | 'authenticated' | 'unauthenticated';
   authUser: AuthUser | null;
   setAuthUser: React.Dispatch<React.SetStateAction<AuthUser | null>>;
+  completeAuthSession: (user: AuthUser) => Promise<void>;
+  refreshAuthUser: () => Promise<AuthUser | null>;
+  logout: () => Promise<void>;
 
   projects: ProjectRecord[];
   applicabilityRecords: ApplicabilityRecord[];
@@ -164,6 +169,9 @@ function frameworkFromMode(mode: ScanConfiguration['frameworkMode']): Framework 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>(
+    apiConfig.useMockData ? 'authenticated' : 'checking',
+  );
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -210,6 +218,40 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [activeExecution, setActiveExecution] = useState<ScanExecutionState | null>(null);
   const completedRecordedRef = useRef<string | null>(null);
   const filterParamsRef = useRef<{ days?: number; projectId?: string }>({});
+
+  const clearWorkspaceState = useCallback(() => {
+    setAuthUser(null);
+    setAuthStatus('unauthenticated');
+    setProjects([]);
+    setApplicabilityRecords([]);
+    setManualEvidence([]);
+    setDsarRecords([]);
+    setSchedules([]);
+    setAlerts([]);
+    setOpenAlertsCount(0);
+    setUnreadAlertsCount(0);
+    setScans([]);
+    setDashboardMetrics(null);
+    setTotalHipaaChecksEvaluated(0);
+    setTotalGdprChecksEvaluated(0);
+    setManualReviewCount(0);
+    setHipaaSummary(null);
+    setGdprSummary(null);
+    setActivity7d([]);
+    setRecentActivity([]);
+    setHipaaCategories([]);
+    setHipaaControls([]);
+    setGdprCategories([]);
+    setGdprTrackers([]);
+    setGdprConsentTest(null);
+    setFindings([]);
+    setReports([]);
+    setSettings(null);
+    setNotifications(apiConfig.useMockData ? ILLUSTRATIVE_NOTIFICATIONS : []);
+    setBackendUnreadNotifCount(0);
+    setActiveExecution(null);
+    setErrorMessage(null);
+  }, []);
 
   const reloadAll = useCallback(async (params?: { days?: number; projectId?: string }) => {
     if (params) {
@@ -322,13 +364,74 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, []);
 
-  useEffect(() => {
-    void reloadAll();
-  }, [reloadAll]);
+  const completeAuthSession = useCallback(
+    async (user: AuthUser) => {
+      setAuthUser(user);
+      setAuthStatus('authenticated');
+      await reloadAll();
+    },
+    [reloadAll],
+  );
 
-  // Periodic background refresh of persistent notifications & alerts when backend is active
+  const refreshAuthUser = useCallback(async (): Promise<AuthUser | null> => {
+    if (apiConfig.useMockData) return authUser;
+    try {
+      const me = await authService.me();
+      setAuthUser(me);
+      setAuthStatus('authenticated');
+      return me;
+    } catch {
+      clearWorkspaceState();
+      return null;
+    }
+  }, [authUser, clearWorkspaceState]);
+
+  const logout = useCallback(async () => {
+    try {
+      await authService.logout();
+    } catch {
+      // ignore network errors during logout cleanup
+    } finally {
+      clearWorkspaceState();
+    }
+  }, [clearWorkspaceState]);
+
   useEffect(() => {
-    if (apiConfig.useMockData) return;
+    registerSessionExpiredHandler(clearWorkspaceState);
+    return () => registerSessionExpiredHandler(null);
+  }, [clearWorkspaceState]);
+
+  useEffect(() => {
+    let active = true;
+    const bootstrap = async () => {
+      if (apiConfig.useMockData) {
+        setAuthStatus('authenticated');
+        await reloadAll();
+        return;
+      }
+      setAuthStatus('checking');
+      setIsLoading(true);
+      try {
+        const user = await authService.me();
+        if (!active) return;
+        setAuthUser(user);
+        setAuthStatus('authenticated');
+        await reloadAll();
+      } catch {
+        if (!active) return;
+        clearWorkspaceState();
+        setIsLoading(false);
+      }
+    };
+    void bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [reloadAll, clearWorkspaceState]);
+
+  // Periodic background refresh of persistent notifications & alerts when backend is active & authenticated
+  useEffect(() => {
+    if (apiConfig.useMockData || authStatus !== 'authenticated') return;
     const interval = window.setInterval(() => {
       void governanceService.listNotifications().then((res) => {
         setNotifications(res.items);
@@ -341,7 +444,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }).catch(() => {});
     }, 15000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [authStatus]);
 
   const acknowledgeAlert = useCallback(
     async (alertId: string, note = '') => {
@@ -704,8 +807,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isLoading,
     errorMessage,
     reloadAll,
+    authStatus,
     authUser,
     setAuthUser,
+    completeAuthSession,
+    refreshAuthUser,
+    logout,
     projects,
     applicabilityRecords,
     manualEvidence,

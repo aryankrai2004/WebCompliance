@@ -3,6 +3,7 @@ import { BellRing, Check, CheckCircle2, History, RotateCcw } from 'lucide-react'
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { SecurityAlert } from '../../types/compliance';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { DetailsDrawer } from '../../components/common/DetailsDrawer';
@@ -27,6 +28,8 @@ export const AlertsPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch, 'alerts');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');

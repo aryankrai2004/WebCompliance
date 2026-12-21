@@ -17,7 +17,8 @@ from app.schemas.scan import (
     UrlValidateRequest,
     UrlValidateResponse,
 )
-from app.services import scan_service
+from app.schemas.search_history import SearchHistoryCreateRequest
+from app.services import scan_service, search_history_service
 
 router = APIRouter(prefix="/scans", tags=["Scans"])
 
@@ -25,9 +26,17 @@ router = APIRouter(prefix="/scans", tags=["Scans"])
 @router.post("/validate-url", response_model=UrlValidateResponse)
 def validate_url(
     payload: UrlValidateRequest,
-    _user: User | None = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_current_user),
 ) -> UrlValidateResponse:
-    return scan_service.validate_url_preflight(payload.url)
+    result = scan_service.validate_url_preflight(payload.url)
+    if user is not None:
+        search_history_service.record_search_history(
+            db,
+            user,
+            SearchHistoryCreateRequest(query=payload.url, category="website_lookup"),
+        )
+    return result
 
 
 @router.post("", response_model=ScanExecutionResponse, status_code=status.HTTP_201_CREATED)

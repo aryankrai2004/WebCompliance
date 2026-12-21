@@ -5,6 +5,7 @@ import { ROUTES } from '../../constants/routes';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { ScanRecord } from '../../types/compliance';
 import { formatDuration } from '../../utils/formatters';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
@@ -37,6 +38,8 @@ export const ScanHistoryPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch, 'scan_history');
   const [frameworkFilter, setFrameworkFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');

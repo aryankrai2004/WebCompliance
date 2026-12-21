@@ -17,9 +17,11 @@ import {
   PanelLeftOpen,
   Radar,
   Scale,
+  Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  User,
   X,
 } from 'lucide-react';
 import { ROUTES } from '../../constants/routes';
@@ -49,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? [{ to: ROUTES.SCAN_EXECUTION, label: 'Scan Execution', icon: Activity, end: false }]
       : []),
     { to: ROUTES.SCAN_HISTORY, label: 'Scan History', icon: History, end: false },
+    { to: ROUTES.SEARCH_HISTORY, label: 'Search History', icon: Search, end: false },
     { to: ROUTES.SCHEDULES, label: 'Schedules & Retests', icon: CalendarClock, end: false },
     { to: ROUTES.HIPAA, label: 'HIPAA Assessment', icon: ShieldCheck, end: false },
     { to: ROUTES.GDPR, label: 'GDPR Assessment', icon: Gavel, end: false },
@@ -72,7 +75,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const systemNav = [
-    { to: ROUTES.AUTH, label: authUser ? `Account (${authUser.username})` : 'Local Sign-In', icon: Lock, end: false },
+    { to: ROUTES.PROFILE, label: authUser ? `Profile (${authUser.username})` : 'Profile & Sessions', icon: User, end: false },
+    { to: ROUTES.AUTH, label: authUser ? 'Account Session' : 'Sign In / Register', icon: Lock, end: false },
     { to: ROUTES.SETTINGS, label: 'Settings & Privacy', icon: Settings, end: false },
     { to: ROUTES.HELP, label: 'Help & Documentation', icon: HelpCircle, end: false },
   ];

@@ -9,6 +9,8 @@ import { ReportPreview } from '../components/reports/ReportPreview';
 import { AlertsPage } from '../pages/Alerts/AlertsPage';
 import { DashboardPage } from '../pages/Dashboard/DashboardPage';
 import { NewScanPage } from '../pages/Scanner/NewScanPage';
+import { AuthPage } from '../pages/Auth/AuthPage';
+import { SearchHistoryPage } from '../pages/SearchHistory/SearchHistoryPage';
 import { TopNavbar } from '../components/layout/TopNavbar';
 import type { ScanConfiguration } from '../types/compliance';
 
@@ -59,8 +61,12 @@ vi.mock('../context/AppStateContext', () => ({
     isLoading: false,
     errorMessage: null,
     reloadAll: vi.fn(),
+    authStatus: 'authenticated',
     authUser: null,
     setAuthUser: vi.fn(),
+    completeAuthSession: vi.fn().mockResolvedValue(undefined),
+    refreshAuthUser: vi.fn().mockResolvedValue(null),
+    logout: vi.fn().mockResolvedValue(undefined),
     projects: [
       {
         id: 'proj-1',
@@ -384,7 +390,7 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     expect(screen.getByRole('button', { name: /Resolve/i })).toBeInTheDocument();
   });
 
-  it('TopNavbar renders persistent unread notification popover controls', () => {
+  it('TopNavbar renders persistent unread notification popover and account links', () => {
     render(
       <MemoryRouter>
         <TopNavbar onOpenMobileMenu={vi.fn()} />
@@ -394,5 +400,48 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     expect(screen.getByText('Notifications (1 unread)')).toBeInTheDocument();
     expect(screen.getByText('Scan Completed: example.org')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Mark all read/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Auditor/i }));
+    expect(screen.getByRole('link', { name: /^Profile$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Account Settings/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Search History/i })).toBeInTheDocument();
+  });
+
+  it('AuthPage validates registration fields and toggles password visibility', async () => {
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <AuthPage initialMode="register" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText(/Full Name/i)).toBeInTheDocument();
+    const pwInput = screen.getByLabelText(/^Password/i) as HTMLInputElement;
+    expect(pwInput.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: /Show password/i }));
+    expect(pwInput.type).toBe('text');
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Jane Doe' } });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'jane@example.org' } });
+    fireEvent.change(pwInput, { target: { value: 'StrongLocalPass!2026' } });
+    const confirmInput = document.getElementById('auth-confirm-password') as HTMLInputElement;
+    fireEvent.change(confirmInput, { target: { value: 'Mismatch!2026' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create Account & Sign In/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Password and confirmation password do not match/i)).toBeInTheDocument();
+    });
+  });
+
+  it('SearchHistoryPage renders Clear Search History confirmation dialog with scope choices', async () => {
+    render(
+      <MemoryRouter>
+        <SearchHistoryPage />
+      </MemoryRouter>,
+    );
+    const clearBtn = await screen.findByRole('button', { name: /Clear Search History/i });
+    fireEvent.click(clearBtn);
+    expect(screen.getByText(/Clear all search history/i)).toBeInTheDocument();
+    expect(screen.getByText(/Clear last 7 days/i)).toBeInTheDocument();
+    expect(screen.getByText(/Clear last 30 days/i)).toBeInTheDocument();
+    expect(screen.getByText(/Clear selected date range/i)).toBeInTheDocument();
   });
 });

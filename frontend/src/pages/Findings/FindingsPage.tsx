@@ -5,6 +5,7 @@ import { SEVERITY_ORDER } from '../../constants/frameworks';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { Finding } from '../../types/compliance';
 import { exportAsCsv, exportAsJson } from '../../utils/exporters';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
@@ -29,6 +30,8 @@ export const FindingsPage: React.FC = () => {
 
   const [search, setSearch] = useState(initialScanId);
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch === initialScanId ? '' : historySearch, 'findings');
   const [frameworkFilter, setFrameworkFilter] = useState('ALL');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');

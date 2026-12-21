@@ -3,6 +3,7 @@ import { Cookie, Gavel, Globe2 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { GdprTrackerIndicator } from '../../types/compliance';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { FilterDropdown } from '../../components/common/FilterDropdown';
@@ -18,6 +19,8 @@ export const GdprAssessmentPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch, 'gdpr_controls');
   const [preConsentFilter, setPreConsentFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
 

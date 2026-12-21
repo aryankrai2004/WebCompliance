@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { Framework } from '../../types/compliance';
 import { FilterDropdown } from '../../components/common/FilterDropdown';
 import { FormInput } from '../../components/common/FormInput';
@@ -24,6 +25,8 @@ export const ReportsPage: React.FC = () => {
   const [frameworkFilter, setFrameworkFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
+  const historySearch = useDebounce(search, 600);
+  useRecordSearch(historySearch, 'reports');
 
   const [selectedReportId, setSelectedReportId] = useState<string>(reports[0]?.id ?? '');
 

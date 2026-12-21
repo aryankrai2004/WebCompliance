@@ -62,11 +62,17 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = True
     worker_poll_interval_seconds: float = 2.0
 
-    # Local Authentication (JWT + Argon2)
+    # Local Authentication (JWT + Argon2 + HttpOnly Cookie Sessions)
     jwt_secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 480
-    auth_required: bool = False  # Can be enabled via AUTH_REQUIRED=true; local user tokens supported either way
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 14
+    cookie_secure: bool = False
+    cookie_samesite: str = "lax"
+    auth_required: bool = False  # Can be enabled via AUTH_REQUIRED=true; local user tokens/cookies supported either way
+    login_max_attempts: int = 5
+    login_window_seconds: int = 300
+    login_lockout_seconds: int = 300
 
     # Local Data & Storage paths (kept outside Git in local-data/)
     database_path: str = "./local-data/database/webcompliance.sqlite"

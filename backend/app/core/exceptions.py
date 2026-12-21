@@ -82,3 +82,17 @@ class ConflictError(AppBaseException):
             code="CONFLICT",
             status_code=409,
         )
+
+
+class RateLimitError(AppBaseException):
+    def __init__(
+        self,
+        message: str = "Too many authentication attempts. Please try again later.",
+        retry_after_seconds: int = 300,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="RATE_LIMITED",
+            status_code=429,
+            details={"retry_after_seconds": retry_after_seconds},
+        )
