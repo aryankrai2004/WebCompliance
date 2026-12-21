@@ -1,5 +1,7 @@
 import { API_ENDPOINTS } from '../constants/apiEndpoints';
 import type {
+  AlertStatus,
+  AlertSummary,
   AppNotification,
   ApplicabilityRecord,
   DsarRecord,
@@ -201,21 +203,82 @@ export const governanceService = {
   async listAlerts(filters?: {
     severity?: string;
     status?: string;
+    framework?: string;
     project_id?: string;
+    date_from?: string;
+    date_to?: string;
     search?: string;
-  }): Promise<{ items: SecurityAlert[]; total: number; openCount: number; unreadCount: number }> {
+    sort?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<{
+    items: SecurityAlert[];
+    total: number;
+    openCount: number;
+    unreadCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
     if (apiConfig.useMockData) {
-      return { items: [], total: 0, openCount: 0, unreadCount: 0 };
+      return { items: [], total: 0, openCount: 0, unreadCount: 0, page: 1, pageSize: 50, totalPages: 1 };
     }
     const q = new URLSearchParams();
     if (filters?.severity && filters.severity !== 'ALL') q.set('severity', filters.severity);
     if (filters?.status && filters.status !== 'ALL') q.set('status', filters.status);
+    if (filters?.framework && filters.framework !== 'ALL') q.set('framework', filters.framework);
     if (filters?.project_id && filters.project_id !== 'ALL') q.set('project_id', filters.project_id);
+    if (filters?.date_from) q.set('date_from', filters.date_from);
+    if (filters?.date_to) q.set('date_to', filters.date_to);
     if (filters?.search) q.set('search', filters.search);
+    if (filters?.sort) q.set('sort', filters.sort);
+    if (filters?.page) q.set('page', String(filters.page));
+    if (filters?.page_size) q.set('page_size', String(filters.page_size));
     const qs = q.toString();
-    return apiRequest<{ items: SecurityAlert[]; total: number; openCount: number; unreadCount: number }>(
-      qs ? `${API_ENDPOINTS.ALERTS}?${qs}` : API_ENDPOINTS.ALERTS,
-    );
+    return apiRequest<{
+      items: SecurityAlert[];
+      total: number;
+      openCount: number;
+      unreadCount: number;
+      page: number;
+      pageSize: number;
+      totalPages: number;
+    }>(qs ? `${API_ENDPOINTS.ALERTS}?${qs}` : API_ENDPOINTS.ALERTS);
+  },
+
+  async getAlertSummary(): Promise<AlertSummary> {
+    if (apiConfig.useMockData) {
+      return {
+        total: 0,
+        open: 0,
+        acknowledged: 0,
+        inProgress: 0,
+        resolved: 0,
+        dismissed: 0,
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        unread: 0,
+      };
+    }
+    return apiRequest<AlertSummary>(API_ENDPOINTS.ALERTS_SUMMARY);
+  },
+
+  async markAllAlertsRead(): Promise<{ markedRead: number }> {
+    return apiRequest<{ markedRead: number }>(API_ENDPOINTS.ALERTS_MARK_ALL_READ, {
+      method: 'POST',
+    });
+  },
+
+  async patchAlert(
+    alertId: string,
+    patch: { status?: AlertStatus; assignedTo?: string | null; note?: string },
+  ): Promise<SecurityAlert> {
+    return apiRequest<SecurityAlert>(API_ENDPOINTS.ALERT_DETAIL(alertId), {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
   },
 
   async acknowledgeAlert(alertId: string, note = ''): Promise<SecurityAlert> {
@@ -232,10 +295,23 @@ export const governanceService = {
     });
   },
 
+  async dismissAlert(alertId: string, note = ''): Promise<SecurityAlert> {
+    return apiRequest<SecurityAlert>(API_ENDPOINTS.ALERT_DISMISS(alertId), {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
+  },
+
   async reopenAlert(alertId: string, note = ''): Promise<SecurityAlert> {
     return apiRequest<SecurityAlert>(API_ENDPOINTS.ALERT_REOPEN(alertId), {
       method: 'POST',
       body: JSON.stringify({ note }),
+    });
+  },
+
+  async clearAlerts(): Promise<{ deleted: number }> {
+    return apiRequest<{ deleted: number }>(API_ENDPOINTS.ALERTS, {
+      method: 'DELETE',
     });
   },
 

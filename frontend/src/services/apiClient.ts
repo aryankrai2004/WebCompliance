@@ -189,3 +189,49 @@ export async function apiRequest<T>(
   }
   return executeFetch<T>(endpoint, options, true);
 }
+
+export async function apiDownloadFile(endpoint: string, fallbackFilename: string): Promise<void> {
+  if (apiConfig.useMockData) {
+    throw new ApiClientError('Backend API is disabled in standalone mode.', 'BACKEND_UNCONFIGURED');
+  }
+  const headers = new Headers();
+  if (volatileAccessToken) {
+    headers.set('Authorization', `Bearer ${volatileAccessToken}`);
+  }
+  let response = await fetch(`${apiConfig.baseUrl}${endpoint}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  });
+  if (response.status === 401) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      const retryHeaders = new Headers();
+      if (volatileAccessToken) {
+        retryHeaders.set('Authorization', `Bearer ${volatileAccessToken}`);
+      }
+      response = await fetch(`${apiConfig.baseUrl}${endpoint}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: retryHeaders,
+      });
+    } else {
+      sessionExpiredHandler?.();
+    }
+  }
+  if (!response.ok) {
+    throw new ApiClientError(`Download failed (${response.status})`, 'DOWNLOAD_FAILED', response.status);
+  }
+  const blob = await response.blob();
+  const disp = response.headers.get('content-disposition') ?? '';
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}

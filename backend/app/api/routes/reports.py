@@ -39,8 +39,7 @@ def delete_all_reports(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, int]:
-    actor = user.username if user else "auditor"
-    return report_service.delete_all_reports(db, user=user, actor=actor)
+    return report_service.delete_all_reports(db, user=user)
 
 
 @router.get("/{report_id}", response_model=ReportRecordResponse)
@@ -58,8 +57,7 @@ def delete_report(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_current_user),
 ) -> None:
-    actor = user.username if user else "auditor"
-    report_service.delete_report(db, report_id, user=user, actor=actor)
+    report_service.delete_report(db, report_id, user=user)
 
 
 @router.get("/{report_id}/download")

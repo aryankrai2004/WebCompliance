@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FilePlus2, FileText } from 'lucide-react';
+import { FilePlus2, FileText, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAppState } from '../../context/AppStateContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { Framework } from '../../types/compliance';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { FilterDropdown } from '../../components/common/FilterDropdown';
 import { FormInput } from '../../components/common/FormInput';
 import { FormSelect } from '../../components/common/FormSelect';
@@ -20,7 +21,10 @@ export const ReportsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const requestedScanId = searchParams.get('scanId') ?? '';
 
-  const { reports, scans, findings, generateReport } = useAppState();
+  const { reports, scans, findings, generateReport, deleteReport, deleteAllReports } = useAppState();
+  const [deleteReportId, setDeleteReportId] = useState<string | null>(null);
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
 
   const [frameworkFilter, setFrameworkFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -98,6 +102,18 @@ export const ReportsPage: React.FC = () => {
       <PageHeader
         title="Assessment Reports"
         subtitle="Generate, preview, and export HIPAA, GDPR, and combined compliance assessment reports locally."
+        actions={
+          reports.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setConfirmClearAllOpen(true)}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-error/40 bg-light-surface-container-lowest text-light-error font-body text-label-lg hover:bg-light-error-container/30"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              <span>Delete All Reports</span>
+            </button>
+          ) : undefined
+        }
       />
 
       <IllustrativeNotice message="Reports built from illustrative sample scans are clearly labeled. Export actions generate local files directly in your browser without external uploads." />
@@ -178,21 +194,37 @@ export const ReportsPage: React.FC = () => {
             {filteredReports.map((report) => {
               const selected = activeReport?.id === report.id;
               return (
-                <button
+                <div
                   key={report.id}
-                  type="button"
                   onClick={() => setSelectedReportId(report.id)}
-                  className={`text-left p-gutter-md rounded-md border transition-colors duration-state-change flex flex-col gap-gutter-xs ${
+                  className={`cursor-pointer text-left p-gutter-md rounded-md border transition-colors duration-state-change flex flex-col gap-gutter-xs ${
                     selected
                       ? 'bg-light-surface-container-lowest border-2 border-light-primary'
                       : 'bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-gutter-xs w-full">
-                    <span className="font-mono text-mono-sm text-light-tertiary font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReportId(report.id)}
+                      className="font-mono text-mono-sm text-light-tertiary font-bold text-left hover:underline"
+                    >
                       {report.id}
-                    </span>
-                    <FrameworkBadge framework={report.framework} />
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <FrameworkBadge framework={report.framework} />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteReportId(report.id);
+                        }}
+                        aria-label={`Delete report ${report.id}`}
+                        className="p-1 rounded text-light-on-surface-variant hover:text-light-error"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                   <div className="font-body text-label-md text-light-on-surface">
                     {report.title}
@@ -200,7 +232,7 @@ export const ReportsPage: React.FC = () => {
                   <div className="font-mono text-mono-sm text-light-on-surface-variant">
                     {report.generatedAt} · {report.totalFindings} findings
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -211,6 +243,43 @@ export const ReportsPage: React.FC = () => {
           <ReportPreview report={activeReport} findings={findings} />
         </div>
       </section>
+
+      <ConfirmationDialog
+        open={Boolean(deleteReportId)}
+        title="Delete Report"
+        description={`Delete report ${deleteReportId ?? ''} and its locally generated files for your account?`}
+        confirmLabel={reportBusy ? 'Deleting...' : 'Delete Report'}
+        tone="danger"
+        onCancel={() => setDeleteReportId(null)}
+        onConfirm={() => {
+          if (!deleteReportId) return;
+          setReportBusy(true);
+          void deleteReport(deleteReportId)
+            .then(() => {
+              if (selectedReportId === deleteReportId) setSelectedReportId('');
+              setDeleteReportId(null);
+            })
+            .finally(() => setReportBusy(false));
+        }}
+      />
+
+      <ConfirmationDialog
+        open={confirmClearAllOpen}
+        title="Delete All Reports"
+        description="Permanently delete all generated assessment reports and exported report files belonging to your account?"
+        confirmLabel={reportBusy ? 'Deleting...' : 'Delete All Reports'}
+        tone="danger"
+        onCancel={() => setConfirmClearAllOpen(false)}
+        onConfirm={() => {
+          setReportBusy(true);
+          void deleteAllReports()
+            .then(() => {
+              setSelectedReportId('');
+              setConfirmClearAllOpen(false);
+            })
+            .finally(() => setReportBusy(false));
+        }}
+      />
     </div>
   );
 };

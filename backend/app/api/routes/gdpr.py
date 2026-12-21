@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from app.compliance.gdpr.controls import GDPR_CONTROLS
 from app.core.permissions import assert_resource_owner, get_optional_current_user, owner_filter
 from app.database.database import get_db
-from app.database.models import AssessmentResult, ConsentTestResult, GdprTrackerObservation, Scan, User
+from app.database.models import (
+    AssessmentResult,
+    ConsentTestResult,
+    GdprTrackerObservation,
+    Scan,
+    User,
+)
 from app.schemas.compliance import (
     ConsentTestSummaryResponse,
     GdprAssessmentResponse,

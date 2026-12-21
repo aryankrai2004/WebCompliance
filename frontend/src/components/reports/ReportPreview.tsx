@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
 import { apiConfig } from '../../services/apiClient';
 import { reportsService } from '../../services/reportsService';
@@ -14,6 +14,8 @@ interface ReportPreviewProps {
 }
 
 export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }) => {
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
   if (!report) {
     return (
       <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center">
@@ -30,9 +32,16 @@ export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }
       (report.framework === 'BOTH' || f.framework === report.framework),
   );
 
+  const runAuthenticatedDownload = (format: 'pdf' | 'xlsx' | 'json' | 'csv') => {
+    setDownloadError(null);
+    void reportsService.downloadReportFile(report.id, format).catch((err) => {
+      setDownloadError(err instanceof Error ? err.message : 'Unable to download report.');
+    });
+  };
+
   const handleExportPdf = () => {
     if (!apiConfig.useMockData && !report.isIllustrative) {
-      window.open(reportsService.getDownloadUrl(report.id, 'pdf'), '_blank', 'noopener,noreferrer');
+      runAuthenticatedDownload('pdf');
       return;
     }
     triggerPrintableReportPdf();
@@ -40,7 +49,7 @@ export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }
 
   const handleExportJson = () => {
     if (!apiConfig.useMockData && !report.isIllustrative) {
-      window.open(reportsService.getDownloadUrl(report.id, 'json'), '_blank', 'noopener,noreferrer');
+      runAuthenticatedDownload('json');
       return;
     }
     exportAsJson(`report-${report.id}`, {
@@ -53,7 +62,7 @@ export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }
 
   const handleExportCsv = () => {
     if (!apiConfig.useMockData && !report.isIllustrative) {
-      window.open(reportsService.getDownloadUrl(report.id, 'csv'), '_blank', 'noopener,noreferrer');
+      runAuthenticatedDownload('csv');
       return;
     }
     exportAsCsv(
@@ -72,6 +81,10 @@ export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }
   };
 
   const handleExportExcel = () => {
+    if (!apiConfig.useMockData && !report.isIllustrative) {
+      runAuthenticatedDownload('xlsx');
+      return;
+    }
     window.open(reportsService.getDownloadUrl(report.id, 'xlsx'), '_blank', 'noopener,noreferrer');
   };
 
@@ -133,6 +146,15 @@ export const ReportPreview: React.FC<ReportPreviewProps> = ({ report, findings }
           </button>
         </div>
       </header>
+
+      {downloadError ? (
+        <div
+          role="alert"
+          className="px-gutter-md py-gutter-xs rounded bg-light-error-container text-light-on-error-container font-body text-body-sm"
+        >
+          {downloadError}
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-3 gap-gutter-md">
         <div className="p-gutter-sm rounded bg-light-surface-container-low">

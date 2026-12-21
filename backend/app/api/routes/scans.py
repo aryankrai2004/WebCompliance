@@ -81,8 +81,7 @@ def delete_all_scans(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, int]:
-    actor = user.username if user else "auditor"
-    return scan_service.delete_all_scans(db, user=user, actor=actor)
+    return scan_service.delete_all_scans(db, user=user)
 
 
 @router.get("/compare")
@@ -146,8 +145,7 @@ def delete_scan(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_current_user),
 ) -> None:
-    actor = user.username if user else "auditor"
-    scan_service.delete_scan(db, scan_id, user=user, actor=actor)
+    scan_service.delete_scan(db, scan_id, user=user)
 
 
 @router.post("/{scan_id}/retest", response_model=ScanExecutionResponse, status_code=status.HTTP_201_CREATED)

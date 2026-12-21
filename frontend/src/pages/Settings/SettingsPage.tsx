@@ -1,28 +1,55 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Plus, Save, Server, ShieldAlert, Trash2 } from 'lucide-react';
+import { CheckCircle2, Plus, RotateCcw, Save, Server, ShieldAlert, Trash2 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import type { AppSettings } from '../../types/compliance';
+import { searchHistoryService } from '../../services/searchHistoryService';
+import type { AppSettings, ResetAssessmentDataInput, ResetAssessmentDataResult } from '../../types/compliance';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { FormInput } from '../../components/common/FormInput';
 import { FormSelect } from '../../components/common/FormSelect';
 import { LoadingState } from '../../components/common/LoadingState';
 import { PageHeader } from '../../components/common/PageHeader';
 import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 
+const DEFAULT_RESET_SCOPE: Omit<ResetAssessmentDataInput, 'confirmText'> = {
+  includeProjects: true,
+  includeScans: true,
+  includeReports: true,
+  includeAlerts: true,
+  includeNotifications: true,
+  includeSchedules: true,
+  includeManualEvidence: true,
+  includeDsar: true,
+  includeApplicability: true,
+  includeSearchHistory: false,
+};
+
 export const SettingsPage: React.FC = () => {
   useDocumentTitle('Settings & Privacy');
-  const { settings, systemHealth, saveSettings } = useAppState();
+  const { settings, systemHealth, saveSettings, resetAssessmentData } = useAppState();
 
   const [draft, setDraft] = useState<AppSettings | null>(settings);
   const [newDomain, setNewDomain] = useState('');
   const [domainError, setDomainError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
 
+  const [resetScope, setResetScope] = useState(DEFAULT_RESET_SCOPE);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetResult, setResetResult] = useState<ResetAssessmentDataResult | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  const [confirmSearchClearOpen, setConfirmSearchClearOpen] = useState(false);
+  const [searchClearMessage, setSearchClearMessage] = useState<string | null>(null);
+
+  const settingsKey = settings ? JSON.stringify(settings) : '';
   useEffect(() => {
     if (settings) {
       setDraft(structuredClone(settings));
     }
-  }, [settings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey]);
 
   if (!draft) {
     return <LoadingState />;
@@ -337,6 +364,166 @@ export const SettingsPage: React.FC = () => {
           </section>
         </aside>
       </form>
+
+      {/* Fresh Start & Assessment Data Reset */}
+      <section className="bg-light-surface-container-lowest border border-light-error/30 rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm border-b border-border-subtle pb-gutter-sm">
+          <div>
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              Reset My Assessment Data &amp; Fresh Start
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Clear selected or all workspace assessment records strictly for your signed-in account. Your login credentials remain intact.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmSearchClearOpen(true)}
+              className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-label-md text-light-on-surface hover:bg-light-surface-container"
+            >
+              <Trash2 className="w-4 h-4 text-light-error" aria-hidden="true" />
+              <span>Clear Search History</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmText('');
+                setResetError(null);
+                setConfirmResetOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-error text-light-on-error font-body text-label-lg hover:bg-light-error/90"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              <span>Reset All My Assessment Data</span>
+            </button>
+          </div>
+        </div>
+
+        {resetResult ? (
+          <div
+            role="status"
+            className="px-gutter-md py-gutter-sm rounded bg-success-container text-on-success-container font-body text-body-sm"
+          >
+            <strong>{resetResult.message}</strong> Removed {resetResult.projectsDeleted} project(s),{' '}
+            {resetResult.scansDeleted} scan(s), {resetResult.findingsDeleted} finding(s),{' '}
+            {resetResult.evidenceDeleted} evidence item(s), {resetResult.reportsDeleted} report(s),{' '}
+            {resetResult.alertsDeleted} alert(s), and {resetResult.filesRemoved} local file(s).
+          </div>
+        ) : null}
+
+        {searchClearMessage ? (
+          <div
+            role="status"
+            className="px-gutter-md py-gutter-sm rounded bg-success-container text-on-success-container font-body text-body-sm"
+          >
+            {searchClearMessage}
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-sm">
+          {(
+            [
+              ['includeProjects', 'Projects & Authorized Scopes'],
+              ['includeScans', 'Scan History, Findings & Evidence'],
+              ['includeReports', 'Generated Reports (PDF/XLSX/JSON/CSV)'],
+              ['includeAlerts', 'Security & Compliance Alerts'],
+              ['includeNotifications', 'Notifications Feed'],
+              ['includeSchedules', 'Recurring Scan Schedules'],
+              ['includeManualEvidence', 'Manual Governance Evidence'],
+              ['includeDsar', 'DSAR Tracking Records'],
+              ['includeApplicability', 'Regulatory Applicability Records'],
+              ['includeSearchHistory', 'Saved Search History'],
+            ] as const
+          ).map(([key, label]) => (
+            <label
+              key={key}
+              className="flex items-center gap-2 p-gutter-sm rounded bg-light-surface-container-low border border-border-subtle font-body text-body-sm text-light-on-surface cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                checked={resetScope[key]}
+                onChange={(e) =>
+                  setResetScope((prev) => ({ ...prev, [key]: e.target.checked }))
+                }
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </section>
+
+      <ConfirmationDialog
+        open={confirmResetOpen}
+        title="Confirm Assessment Data Reset"
+        description="This permanently deletes the selected assessment records and local evidence/report files owned strictly by your account. Active scans for your account will be stopped cleanly."
+        confirmLabel={resetBusy ? 'Resetting...' : 'Confirm Reset'}
+        tone="danger"
+        onCancel={() => {
+          setConfirmResetOpen(false);
+          setResetError(null);
+        }}
+        onConfirm={() => {
+          const isFullReset =
+            resetScope.includeProjects &&
+            resetScope.includeScans &&
+            resetScope.includeReports &&
+            resetScope.includeAlerts;
+          if (isFullReset && confirmText.trim().toUpperCase() !== 'RESET') {
+            setResetError('Type RESET in all caps to confirm full assessment data reset.');
+            return;
+          }
+          setResetBusy(true);
+          setResetError(null);
+          void resetAssessmentData({ ...resetScope, confirmText })
+            .then((res) => {
+              setResetResult(res);
+              setConfirmResetOpen(false);
+            })
+            .catch((err) => {
+              setResetError(err instanceof Error ? err.message : 'Failed to reset assessment data.');
+            })
+            .finally(() => setResetBusy(false));
+        }}
+      >
+        <div className="flex flex-col gap-gutter-sm">
+          {resetScope.includeProjects &&
+          resetScope.includeScans &&
+          resetScope.includeReports &&
+          resetScope.includeAlerts ? (
+            <label className="flex flex-col gap-1 font-body text-label-md text-light-on-surface">
+              <span>Type RESET to confirm full data reset</span>
+              <input
+                type="text"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder="RESET"
+                className="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm"
+              />
+            </label>
+          ) : null}
+          {resetError ? (
+            <p className="font-body text-body-sm text-light-error" role="alert">
+              {resetError}
+            </p>
+          ) : null}
+        </div>
+      </ConfirmationDialog>
+
+      <ConfirmationDialog
+        open={confirmSearchClearOpen}
+        title="Clear Search History"
+        description="Permanently remove all saved search history entries belonging to your account?"
+        confirmLabel="Clear Search History"
+        tone="danger"
+        onCancel={() => setConfirmSearchClearOpen(false)}
+        onConfirm={() => {
+          void searchHistoryService.clearHistory().then((res) => {
+            setSearchClearMessage(res.message);
+            setConfirmSearchClearOpen(false);
+          });
+        }}
+      />
     </div>
   );
 };

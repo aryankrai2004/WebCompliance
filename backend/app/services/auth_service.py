@@ -990,8 +990,11 @@ def delete_user_account(
         SecurityAlert,
         Notification,
     ):
+        updates: dict = {model.user_id: None}
+        if hasattr(model, "is_legacy_unassigned"):
+            updates[model.is_legacy_unassigned] = True
         db.query(model).filter(model.user_id == user_id).update(
-            {model.user_id: None, model.is_legacy_unassigned: True}, synchronize_session=False
+            updates, synchronize_session=False
         )
     db.query(SearchHistory).filter(SearchHistory.user_id == user_id).delete(synchronize_session=False)
     db.delete(user)

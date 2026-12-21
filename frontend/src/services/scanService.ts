@@ -142,6 +142,18 @@ export const scanService = {
     );
   },
 
+  async deleteScan(scanId: string): Promise<void> {
+    await apiRequest<void>(API_ENDPOINTS.SCAN_DETAIL(scanId), {
+      method: 'DELETE',
+    });
+  },
+
+  async deleteAllScans(): Promise<{ deleted: number }> {
+    return apiRequest<{ deleted: number }>(API_ENDPOINTS.SCANS, {
+      method: 'DELETE',
+    });
+  },
+
   getDefaultConfiguration(): ScanConfiguration {
     return structuredClone(DEFAULT_SCAN_CONFIGURATION);
   },

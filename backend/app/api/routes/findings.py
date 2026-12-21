@@ -44,8 +44,7 @@ def delete_all_findings(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, int]:
-    actor = user.username if user else "auditor"
-    return findings_service.delete_findings_and_evidence(db, user=user, actor=actor)
+    return findings_service.delete_findings_and_evidence(db, user=user)
 
 
 @router.get("/{finding_id}", response_model=FindingResponse)

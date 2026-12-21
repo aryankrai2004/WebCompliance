@@ -19,6 +19,8 @@ import type {
   ManualEvidenceRecord,
   ProjectRecord,
   ReportRecord,
+  ResetAssessmentDataInput,
+  ResetAssessmentDataResult,
   ScanConfiguration,
   ScanExecutionState,
   ScanRecord,
@@ -61,10 +63,16 @@ interface AppStateContextValue {
   openAlertsCount: number;
   unreadAlertsCount: number;
   acknowledgeAlert: (alertId: string, note?: string) => Promise<void>;
+  setAlertInProgress: (alertId: string, note?: string) => Promise<void>;
   resolveAlert: (alertId: string, note?: string) => Promise<void>;
+  dismissAlert: (alertId: string, note?: string) => Promise<void>;
   reopenAlert: (alertId: string, note?: string) => Promise<void>;
+  markAllAlertsRead: () => Promise<void>;
+  clearAlerts: () => Promise<void>;
 
   scans: ScanRecord[];
+  deleteScan: (scanId: string) => Promise<void>;
+  deleteAllScans: () => Promise<void>;
   dashboardMetrics: DashboardMetrics | null;
   totalHipaaChecksEvaluated: number;
   totalGdprChecksEvaluated: number;
@@ -87,6 +95,9 @@ interface AppStateContextValue {
 
   reports: ReportRecord[];
   generateReport: (input: { scanId: string; framework: Framework; title?: string }) => Promise<ReportRecord | null>;
+  deleteReport: (reportId: string) => Promise<void>;
+  deleteAllReports: () => Promise<void>;
+  resetAssessmentData: (input: ResetAssessmentDataInput) => Promise<ResetAssessmentDataResult>;
 
   settings: AppSettings | null;
   systemHealth: SystemHealth | null;
@@ -366,11 +377,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const completeAuthSession = useCallback(
     async (user: AuthUser) => {
+      clearWorkspaceState();
+      filterParamsRef.current = {};
       setAuthUser(user);
       setAuthStatus('authenticated');
       await reloadAll();
     },
-    [reloadAll],
+    [clearWorkspaceState, reloadAll],
   );
 
   const refreshAuthUser = useCallback(async (): Promise<AuthUser | null> => {
@@ -454,9 +467,25 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [reloadAll],
   );
 
+  const setAlertInProgress = useCallback(
+    async (alertId: string, note = '') => {
+      await governanceService.patchAlert(alertId, { status: 'IN_PROGRESS', note });
+      await reloadAll();
+    },
+    [reloadAll],
+  );
+
   const resolveAlert = useCallback(
     async (alertId: string, note = '') => {
       await governanceService.resolveAlert(alertId, note);
+      await reloadAll();
+    },
+    [reloadAll],
+  );
+
+  const dismissAlert = useCallback(
+    async (alertId: string, note = '') => {
+      await governanceService.dismissAlert(alertId, note);
       await reloadAll();
     },
     [reloadAll],
@@ -469,6 +498,52 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     [reloadAll],
   );
+
+  const markAllAlertsRead = useCallback(async () => {
+    if (!apiConfig.useMockData) {
+      await governanceService.markAllAlertsRead();
+      await reloadAll();
+      return;
+    }
+    setAlerts((prev) => prev.map((a) => ({ ...a, isRead: true })));
+    setUnreadAlertsCount(0);
+  }, [reloadAll]);
+
+  const clearAlerts = useCallback(async () => {
+    if (!apiConfig.useMockData) {
+      await governanceService.clearAlerts();
+      await reloadAll();
+      return;
+    }
+    setAlerts([]);
+    setOpenAlertsCount(0);
+    setUnreadAlertsCount(0);
+  }, [reloadAll]);
+
+  const deleteScan = useCallback(
+    async (scanId: string) => {
+      if (!apiConfig.useMockData) {
+        await scanService.deleteScan(scanId);
+        await reloadAll();
+        return;
+      }
+      setScans((prev) => prev.filter((s) => s.id !== scanId));
+      setFindings((prev) => prev.filter((f) => f.scanId !== scanId));
+      setReports((prev) => prev.filter((r) => r.scanId !== scanId));
+    },
+    [reloadAll],
+  );
+
+  const deleteAllScans = useCallback(async () => {
+    if (!apiConfig.useMockData) {
+      await scanService.deleteAllScans();
+      await reloadAll();
+      return;
+    }
+    setScans([]);
+    setFindings([]);
+    setReports([]);
+  }, [reloadAll]);
 
   const startScanExecution = useCallback(
     async (config: ScanConfiguration): Promise<ScanExecutionState> => {
@@ -696,8 +771,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           item.id === findingId ? { ...item, lifecycleStatus: status } : item,
         ),
       );
+      if (!apiConfig.useMockData) {
+        await reloadAll();
+      }
     },
-    [],
+    [reloadAll],
   );
 
   const generateReport = useCallback(
@@ -742,6 +820,67 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return newReport;
     },
     [scans, findings, settings?.auditorName],
+  );
+
+  const deleteReport = useCallback(
+    async (reportId: string) => {
+      if (!apiConfig.useMockData) {
+        await reportsService.deleteReport(reportId);
+        await reloadAll();
+        return;
+      }
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+    },
+    [reloadAll],
+  );
+
+  const deleteAllReports = useCallback(async () => {
+    if (!apiConfig.useMockData) {
+      await reportsService.deleteAllReports();
+      await reloadAll();
+      return;
+    }
+    setReports([]);
+  }, [reloadAll]);
+
+  const resetAssessmentData = useCallback(
+    async (input: ResetAssessmentDataInput): Promise<ResetAssessmentDataResult> => {
+      if (!apiConfig.useMockData) {
+        const res = await authService.resetAssessmentData(input);
+        setActiveExecution(null);
+        await reloadAll();
+        return res;
+      }
+      setProjects([]);
+      setScans([]);
+      setFindings([]);
+      setReports([]);
+      setAlerts([]);
+      setNotifications([]);
+      setOpenAlertsCount(0);
+      setUnreadAlertsCount(0);
+      setBackendUnreadNotifCount(0);
+      setActiveExecution(null);
+      return {
+        resetCompleted: true,
+        projectsDeleted: 0,
+        scansDeleted: 0,
+        findingsDeleted: 0,
+        evidenceDeleted: 0,
+        reportsDeleted: 0,
+        alertsDeleted: 0,
+        notificationsDeleted: 0,
+        schedulesDeleted: 0,
+        manualEvidenceDeleted: 0,
+        dsarDeleted: 0,
+        applicabilityDeleted: 0,
+        searchHistoryDeleted: 0,
+        filesRemoved: 0,
+        warnings: [],
+        message: 'Local workspace state reset.',
+      };
+    },
+    [reloadAll],
   );
 
   const saveSettings = useCallback(async (next: AppSettings) => {
@@ -822,9 +961,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     openAlertsCount,
     unreadAlertsCount,
     acknowledgeAlert,
+    setAlertInProgress,
     resolveAlert,
+    dismissAlert,
     reopenAlert,
+    markAllAlertsRead,
+    clearAlerts,
     scans,
+    deleteScan,
+    deleteAllScans,
     dashboardMetrics,
     totalHipaaChecksEvaluated,
     totalGdprChecksEvaluated,
@@ -843,6 +988,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     updateFindingStatus,
     reports,
     generateReport,
+    deleteReport,
+    deleteAllReports,
+    resetAssessmentData,
     settings,
     systemHealth,
     saveSettings,

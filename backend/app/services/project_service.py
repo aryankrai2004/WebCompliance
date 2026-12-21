@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
 from typing import Optional
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 

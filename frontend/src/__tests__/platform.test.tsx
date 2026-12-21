@@ -9,12 +9,36 @@ import { ReportPreview } from '../components/reports/ReportPreview';
 import { AlertsPage } from '../pages/Alerts/AlertsPage';
 import { DashboardPage } from '../pages/Dashboard/DashboardPage';
 import { NewScanPage } from '../pages/Scanner/NewScanPage';
+import { ScanHistoryPage } from '../pages/ScanHistory/ScanHistoryPage';
+import { SettingsPage } from '../pages/Settings/SettingsPage';
 import { AuthPage } from '../pages/Auth/AuthPage';
 import { SearchHistoryPage } from '../pages/SearchHistory/SearchHistoryPage';
 import { TopNavbar } from '../components/layout/TopNavbar';
+import { reportsService } from '../services/reportsService';
 import type { ScanConfiguration } from '../types/compliance';
 
 const mockStartScan = vi.fn().mockResolvedValue(undefined);
+const mockResetAssessmentData = vi.fn().mockResolvedValue({
+  resetCompleted: true,
+  projectsDeleted: 1,
+  scansDeleted: 1,
+  findingsDeleted: 1,
+  evidenceDeleted: 2,
+  reportsDeleted: 1,
+  alertsDeleted: 1,
+  notificationsDeleted: 1,
+  schedulesDeleted: 0,
+  manualEvidenceDeleted: 0,
+  dsarDeleted: 0,
+  applicabilityDeleted: 0,
+  searchHistoryDeleted: 0,
+  filesRemoved: 2,
+  warnings: [],
+  message: 'Assessment data reset completed.',
+});
+const mockDeleteScan = vi.fn().mockResolvedValue(undefined);
+const mockSetAlertInProgress = vi.fn().mockResolvedValue(undefined);
+const mockDismissAlert = vi.fn().mockResolvedValue(undefined);
 const INITIAL_TEST_CONFIG: ScanConfiguration = {
   targetUrl: 'https://example.org',
   urlValidated: true,
@@ -112,8 +136,12 @@ vi.mock('../context/AppStateContext', () => ({
     openAlertsCount: 1,
     unreadAlertsCount: 1,
     acknowledgeAlert: vi.fn().mockResolvedValue(undefined),
+    setAlertInProgress: mockSetAlertInProgress,
     resolveAlert: vi.fn().mockResolvedValue(undefined),
+    dismissAlert: mockDismissAlert,
     reopenAlert: vi.fn().mockResolvedValue(undefined),
+    markAllAlertsRead: vi.fn().mockResolvedValue(undefined),
+    clearAlerts: vi.fn().mockResolvedValue(undefined),
     dashboardMetrics: {
       totalProjects: 1,
       totalScans: 1,
@@ -213,8 +241,13 @@ vi.mock('../context/AppStateContext', () => ({
     ],
     openFindingsCount: 1,
     updateFindingStatus: vi.fn(),
+    deleteScan: mockDeleteScan,
+    deleteAllScans: vi.fn().mockResolvedValue(undefined),
     reports: [],
     generateReport: vi.fn(),
+    deleteReport: vi.fn().mockResolvedValue(undefined),
+    deleteAllReports: vi.fn().mockResolvedValue(undefined),
+    resetAssessmentData: mockResetAssessmentData,
     settings: {
       organizationName: 'Test Org',
       auditorName: 'Auditor',
@@ -262,6 +295,10 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
   beforeEach(() => {
     mockStartScan.mockClear();
     mockSetScanConfig.mockClear();
+    mockResetAssessmentData.mockClear();
+    mockDeleteScan.mockClear();
+    mockSetAlertInProgress.mockClear();
+    mockDismissAlert.mockClear();
     currentScanConfig = {
       ...INITIAL_TEST_CONFIG,
       modules: { ...INITIAL_TEST_CONFIG.modules },
@@ -350,7 +387,8 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     expect(mockStartScan).not.toHaveBeenCalled();
   });
 
-  it('ReportPreview exposes PDF, Excel (.xlsx), JSON, and CSV export actions', () => {
+  it('ReportPreview exposes PDF, Excel (.xlsx), JSON, and CSV export actions', async () => {
+    const dlSpy = vi.spyOn(reportsService, 'downloadReportFile').mockResolvedValue(undefined);
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(
       <ReportPreview
@@ -375,11 +413,14 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     const xlsxBtn = screen.getByRole('button', { name: /Export Excel/i });
     expect(xlsxBtn).toBeInTheDocument();
     fireEvent.click(xlsxBtn);
-    expect(openSpy).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(dlSpy.mock.calls.length + openSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+    });
+    dlSpy.mockRestore();
     openSpy.mockRestore();
   });
 
-  it('AlertsPage displays generated alerts and supports acknowledge & resolve controls', () => {
+  it('AlertsPage displays generated alerts and supports acknowledge, in progress, resolve & dismiss controls', () => {
     render(
       <MemoryRouter>
         <AlertsPage />
@@ -387,7 +428,9 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     );
     expect(screen.getByText('Missing HSTS Header Alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Acknowledge/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /In Progress/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Resolve/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Dismiss/i })).toBeInTheDocument();
   });
 
   it('TopNavbar renders persistent unread notification popover and account links', () => {
@@ -443,5 +486,42 @@ describe('WebCompliance Scanner Frontend Components & Workflows', () => {
     expect(screen.getByText(/Clear last 7 days/i)).toBeInTheDocument();
     expect(screen.getByText(/Clear last 30 days/i)).toBeInTheDocument();
     expect(screen.getByText(/Clear selected date range/i)).toBeInTheDocument();
+  });
+
+  it('ScanHistoryPage allows deleting individual scans and opening full assessment reset confirmation', async () => {
+    render(
+      <MemoryRouter>
+        <ScanHistoryPage />
+      </MemoryRouter>,
+    );
+    const delBtn = screen.getByRole('button', { name: /Delete scan scan-1/i });
+    fireEvent.click(delBtn);
+    expect(screen.getByText(/Delete Scan Record/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Scan$/i }));
+    await waitFor(() => {
+      expect(mockDeleteScan).toHaveBeenCalledWith('scan-1');
+    });
+  });
+
+  it('SettingsPage requires typing RESET before triggering full Reset My Assessment Data', async () => {
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Reset All My Assessment Data/i }));
+    expect(screen.getByText(/Confirm Assessment Data Reset/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Reset/i }));
+    expect(screen.getByText(/Type RESET in all caps/i)).toBeInTheDocument();
+    expect(mockResetAssessmentData).not.toHaveBeenCalled();
+
+    const resetInput = screen.getByPlaceholderText('RESET');
+    fireEvent.change(resetInput, { target: { value: 'RESET' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Reset/i }));
+    await waitFor(() => {
+      expect(mockResetAssessmentData).toHaveBeenCalledWith(
+        expect.objectContaining({ confirmText: 'RESET', includeProjects: true, includeScans: true }),
+      );
+    });
   });
 });

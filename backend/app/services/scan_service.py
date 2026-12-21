@@ -19,7 +19,6 @@ from app.database.models import (
     ScanConfiguration,
     User,
 )
-from app.services.reset_service import delete_scans_and_artifacts, safe_delete_local_files
 from app.jobs.queue import (
     enqueue_scan_job,
     request_job_cancellation,
@@ -38,6 +37,7 @@ from app.schemas.scan import (
     ScanStageStepSchema,
     UrlValidateResponse,
 )
+from app.services.reset_service import delete_scans_and_artifacts, safe_delete_local_files
 
 
 def _fmt_dt(dt: datetime | None) -> str:

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarClock, FileText, Radar, RefreshCw } from 'lucide-react';
+import { CalendarClock, FileText, Radar, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../constants/routes';
 import { useAppState } from '../../context/AppStateContext';
@@ -8,6 +8,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRecordSearch } from '../../hooks/useRecordSearch';
 import type { ScanRecord } from '../../types/compliance';
 import { formatDuration } from '../../utils/formatters';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { DetailsDrawer } from '../../components/common/DetailsDrawer';
 import { FilterDropdown } from '../../components/common/FilterDropdown';
@@ -23,8 +24,15 @@ const PAGE_SIZE = 6;
 export const ScanHistoryPage: React.FC = () => {
   useDocumentTitle('Scan History');
   const navigate = useNavigate();
-  const { scans, projects, startRetestExecution } = useAppState();
+  const { scans, projects, startRetestExecution, deleteScan, deleteAllScans, resetAssessmentData } =
+    useAppState();
   const [retestingId, setRetestingId] = useState<string | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
   const handleRetest = async (scanId: string) => {
     setRetestingId(scanId);
@@ -191,6 +199,15 @@ export const ScanHistoryPage: React.FC = () => {
           >
             Open Report
           </button>
+          <button
+            type="button"
+            onClick={() => setDeleteTargetId(row.id)}
+            aria-label={`Delete scan ${row.id}`}
+            className="inline-flex items-center gap-1 font-body text-label-md text-light-error hover:underline"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Delete</span>
+          </button>
         </div>
       ),
     },
@@ -203,6 +220,27 @@ export const ScanHistoryPage: React.FC = () => {
         subtitle="Browse completed and in-workspace website compliance assessments."
         actions={
           <div className="flex flex-wrap items-center gap-gutter-sm">
+            {scans.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAllOpen(true)}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-error/40 bg-light-surface-container-lowest text-light-error font-body text-label-lg hover:bg-light-error-container/30"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                <span>Delete All Scan History</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setResetConfirmText('');
+                setConfirmResetOpen(true);
+              }}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-body text-label-lg hover:bg-light-surface-container"
+            >
+              <RotateCcw className="w-4 h-4 text-light-error" aria-hidden="true" />
+              <span>Reset My Assessment Data</span>
+            </button>
             <Link
               to={ROUTES.SCHEDULES}
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-body text-label-lg hover:bg-light-surface-container"
@@ -220,6 +258,15 @@ export const ScanHistoryPage: React.FC = () => {
           </div>
         }
       />
+
+      {bannerMessage ? (
+        <div
+          role="status"
+          className="px-gutter-md py-gutter-sm rounded bg-success-container text-on-success-container font-body text-body-md"
+        >
+          {bannerMessage}
+        </div>
+      ) : null}
 
       <IllustrativeNotice />
 
@@ -407,6 +454,88 @@ export const ScanHistoryPage: React.FC = () => {
           </div>
         ) : null}
       </DetailsDrawer>
+
+      <ConfirmationDialog
+        open={Boolean(deleteTargetId)}
+        title="Delete Scan Record"
+        description={`Permanently delete scan ${deleteTargetId ?? ''} along with its findings, evidence files, reports, and alerts for your account?`}
+        confirmLabel={actionBusy ? 'Deleting...' : 'Delete Scan'}
+        tone="danger"
+        onCancel={() => setDeleteTargetId(null)}
+        onConfirm={() => {
+          if (!deleteTargetId) return;
+          setActionBusy(true);
+          void deleteScan(deleteTargetId)
+            .then(() => {
+              if (selectedScan?.id === deleteTargetId) setSelectedScan(null);
+              setBannerMessage(`Deleted scan ${deleteTargetId} and associated artifacts.`);
+              setDeleteTargetId(null);
+            })
+            .finally(() => setActionBusy(false));
+        }}
+      />
+
+      <ConfirmationDialog
+        open={confirmClearAllOpen}
+        title="Delete All Scan History"
+        description="This will remove all of your scan runs, findings, collected evidence, scan alerts, and scan reports while keeping your account and projects intact."
+        confirmLabel={actionBusy ? 'Clearing...' : 'Delete All Scan History'}
+        tone="danger"
+        onCancel={() => setConfirmClearAllOpen(false)}
+        onConfirm={() => {
+          setActionBusy(true);
+          void deleteAllScans()
+            .then(() => {
+              setSelectedScan(null);
+              setBannerMessage('Cleared all scan history for your account.');
+              setConfirmClearAllOpen(false);
+            })
+            .finally(() => setActionBusy(false));
+        }}
+      />
+
+      <ConfirmationDialog
+        open={confirmResetOpen}
+        title="Reset All My Assessment Data"
+        description="Start fresh by deleting all of your projects, scan history, findings, evidence files, reports, alerts, notifications, schedules, and manual governance records. Your account credentials remain intact."
+        confirmLabel={actionBusy ? 'Resetting...' : 'Reset All Assessment Data'}
+        tone="danger"
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
+          setActionBusy(true);
+          void resetAssessmentData({
+            confirmText: resetConfirmText,
+            includeProjects: true,
+            includeScans: true,
+            includeReports: true,
+            includeAlerts: true,
+            includeNotifications: true,
+            includeSchedules: true,
+            includeManualEvidence: true,
+            includeDsar: true,
+            includeApplicability: true,
+            includeSearchHistory: false,
+          })
+            .then((res) => {
+              setSelectedScan(null);
+              setBannerMessage(res.message);
+              setConfirmResetOpen(false);
+            })
+            .finally(() => setActionBusy(false));
+        }}
+      >
+        <label className="flex flex-col gap-1 font-body text-label-md text-light-on-surface">
+          <span>Type RESET to confirm full assessment reset</span>
+          <input
+            type="text"
+            value={resetConfirmText}
+            onChange={(e) => setResetConfirmText(e.target.value)}
+            placeholder="RESET"
+            className="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm"
+          />
+        </label>
+      </ConfirmationDialog>
     </div>
   );
 };

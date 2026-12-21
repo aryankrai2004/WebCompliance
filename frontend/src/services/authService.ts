@@ -1,5 +1,10 @@
 import { API_ENDPOINTS } from '../constants/apiEndpoints';
-import type { AuthSessionRecord, AuthUser } from '../types/compliance';
+import type {
+  AuthSessionRecord,
+  AuthUser,
+  ResetAssessmentDataInput,
+  ResetAssessmentDataResult,
+} from '../types/compliance';
 import { apiConfig, apiRequest, setVolatileAccessToken } from './apiClient';
 
 export interface AuthTokenPayload {
@@ -128,6 +133,15 @@ export const authService = {
     });
     setVolatileAccessToken(res.access_token);
     return res;
+  },
+
+  async resetAssessmentData(
+    input: ResetAssessmentDataInput,
+  ): Promise<ResetAssessmentDataResult> {
+    return apiRequest<ResetAssessmentDataResult>(API_ENDPOINTS.USERS_ME_RESET_DATA, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   },
 
   async deleteAccount(input: {

@@ -17,9 +17,11 @@ from app.schemas.auth import (
     UserProfileUpdateRequest,
     UserResponse,
 )
-from app.services import auth_service
+from app.schemas.compliance import ResetAssessmentDataRequest, ResetAssessmentDataResponse
+from app.services import auth_service, reset_service
 
 router = APIRouter(prefix="/users", tags=["Users & Account Management"])
+account_router = APIRouter(prefix="/account", tags=["Users & Account Management"])
 
 
 class ProfileUpdateResult(BaseModel):
@@ -76,6 +78,24 @@ def change_my_password(
         request=request,
     )
     return token_resp
+
+
+@router.post("/me/reset-data", response_model=ResetAssessmentDataResponse)
+def reset_my_assessment_data(
+    payload: ResetAssessmentDataRequest = Body(...),
+    user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+) -> ResetAssessmentDataResponse:
+    return reset_service.reset_user_assessment_data(db, payload, user=user)
+
+
+@account_router.post("/reset-data", response_model=ResetAssessmentDataResponse)
+def reset_account_assessment_data(
+    payload: ResetAssessmentDataRequest = Body(...),
+    user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+) -> ResetAssessmentDataResponse:
+    return reset_service.reset_user_assessment_data(db, payload, user=user)
 
 
 @router.delete("/me", response_model=AccountDeleteResponse)

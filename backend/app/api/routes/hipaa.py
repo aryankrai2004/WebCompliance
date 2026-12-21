@@ -7,7 +7,14 @@ from app.compliance.hipaa.controls import HIPAA_CONTROLS
 from app.core.exceptions import NotFoundError
 from app.core.permissions import assert_resource_owner, get_optional_current_user, owner_filter
 from app.database.database import get_db
-from app.database.models import AssessmentResult, ComplianceControl, ManualEvidence, Project, Scan, User
+from app.database.models import (
+    AssessmentResult,
+    ComplianceControl,
+    ManualEvidence,
+    Project,
+    Scan,
+    User,
+)
 from app.schemas.compliance import (
     ControlCheckResponse,
     HipaaAssessmentResponse,

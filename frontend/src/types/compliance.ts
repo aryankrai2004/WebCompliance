@@ -340,8 +340,11 @@ export interface AlertHistoryEntry {
   note: string;
 }
 
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'RESOLVED' | 'DISMISSED';
+
 export interface SecurityAlert {
   id: string;
+  userId?: string | null;
   projectId?: string | null;
   scanId?: string | null;
   findingId?: string | null;
@@ -351,14 +354,64 @@ export interface SecurityAlert {
   description: string;
   severity: SeverityLevel;
   category: string;
-  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  status: AlertStatus;
+  assignedTo?: string | null;
+  occurrenceCount?: number;
   relatedResource: string;
   isRead: boolean;
   createdAt: string;
   updatedAt: string;
   acknowledgedAt?: string | null;
   resolvedAt?: string | null;
+  dismissedAt?: string | null;
   history: AlertHistoryEntry[];
+}
+
+export interface AlertSummary {
+  total: number;
+  open: number;
+  acknowledged: number;
+  inProgress: number;
+  resolved: number;
+  dismissed: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unread: number;
+}
+
+export interface ResetAssessmentDataInput {
+  confirmText?: string;
+  includeProjects: boolean;
+  includeScans: boolean;
+  includeReports: boolean;
+  includeAlerts: boolean;
+  includeNotifications: boolean;
+  includeSchedules: boolean;
+  includeManualEvidence: boolean;
+  includeDsar: boolean;
+  includeApplicability: boolean;
+  includeSearchHistory: boolean;
+}
+
+export interface ResetAssessmentDataResult {
+  resetCompleted: boolean;
+  projectsDeleted: number;
+  scansDeleted: number;
+  findingsDeleted: number;
+  evidenceDeleted: number;
+  reportsDeleted: number;
+  alertsDeleted: number;
+  notificationsDeleted: number;
+  schedulesDeleted: number;
+  manualEvidenceDeleted: number;
+  dsarDeleted: number;
+  applicabilityDeleted: number;
+  searchHistoryDeleted: number;
+  filesRemoved: number;
+  warnings: string[];
+  message: string;
 }
 
 export interface DashboardMetrics {
