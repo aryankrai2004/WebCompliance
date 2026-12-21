@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.compliance.hipaa.controls import HIPAA_CONTROLS
 from app.core.exceptions import NotFoundError
-from app.core.permissions import get_optional_current_user
+from app.core.permissions import assert_resource_owner, get_optional_current_user, owner_filter
 from app.database.database import get_db
-from app.database.models import AssessmentResult, ComplianceControl, ManualEvidence, Scan
+from app.database.models import AssessmentResult, ComplianceControl, ManualEvidence, Project, Scan, User
 from app.schemas.compliance import (
     ControlCheckResponse,
     HipaaAssessmentResponse,
@@ -24,18 +24,20 @@ _HIPAA_SCOPE_DISCLAIMER = (
 )
 
 
-def _build_hipaa_payload(db: Session, scan_id: str | None = None) -> HipaaAssessmentResponse:
-    target_scan = (
-        db.query(Scan).filter(Scan.id == scan_id).first()
-        if scan_id
-        else db.query(Scan)
-        .filter(Scan.status == "COMPLETED", Scan.frameworks.in_(["HIPAA", "BOTH"]))
-        .order_by(Scan.completed_at.desc())
-        .first()
-    )
-
-    if scan_id and not target_scan:
-        raise NotFoundError("Scan", scan_id)
+def _build_hipaa_payload(
+    db: Session, user: User | None = None, scan_id: str | None = None
+) -> HipaaAssessmentResponse:
+    if scan_id:
+        target_scan = assert_resource_owner(
+            db.query(Scan).filter(Scan.id == scan_id).first(), user, "Scan", scan_id
+        )
+    else:
+        target_scan = (
+            db.query(Scan)
+            .filter(*owner_filter(Scan, user), Scan.status == "COMPLETED", Scan.frameworks.in_(["HIPAA", "BOTH"]))
+            .order_by(Scan.completed_at.desc())
+            .first()
+        )
 
     results_by_ctrl: dict[str, AssessmentResult] = {}
     if target_scan:
@@ -108,15 +110,15 @@ def _build_hipaa_payload(db: Session, scan_id: str | None = None) -> HipaaAssess
 @router.get("/compliance/hipaa", response_model=HipaaAssessmentResponse)
 def get_compliance_hipaa(
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> HipaaAssessmentResponse:
-    return _build_hipaa_payload(db)
+    return _build_hipaa_payload(db, user=user)
 
 
 @router.get("/hipaa/controls")
 def list_hipaa_controls(
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    _user: User | None = Depends(get_optional_current_user),
 ) -> list[dict[str, object]]:
     return [
         {
@@ -138,30 +140,46 @@ def list_hipaa_controls(
 @router.get("/hipaa/assessments", response_model=HipaaAssessmentResponse)
 def get_hipaa_assessments(
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> HipaaAssessmentResponse:
-    return _build_hipaa_payload(db)
+    return _build_hipaa_payload(db, user=user)
 
 
 @router.get("/hipaa/assessments/{scan_id}", response_model=HipaaAssessmentResponse)
 def get_hipaa_assessment_by_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> HipaaAssessmentResponse:
-    return _build_hipaa_payload(db, scan_id=scan_id)
+    return _build_hipaa_payload(db, user=user, scan_id=scan_id)
 
 
 @router.post("/hipaa/manual-evidence", status_code=status.HTTP_201_CREATED)
 def add_manual_evidence(
     payload: ManualEvidenceCreateRequest,
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, str]:
     ctrl = db.query(ComplianceControl).filter(ComplianceControl.id == payload.control_id).first()
     if not ctrl:
         raise NotFoundError("ComplianceControl", payload.control_id)
+    if payload.project_id:
+        assert_resource_owner(
+            db.query(Project).filter(Project.id == payload.project_id).first(),
+            user,
+            "Project",
+            payload.project_id,
+            owner_col="owner_id",
+        )
+    if payload.scan_id:
+        assert_resource_owner(
+            db.query(Scan).filter(Scan.id == payload.scan_id).first(),
+            user,
+            "Scan",
+            payload.scan_id,
+        )
     record = ManualEvidence(
+        user_id=user.id if user else None,
         project_id=payload.project_id,
         scan_id=payload.scan_id,
         control_id=payload.control_id,

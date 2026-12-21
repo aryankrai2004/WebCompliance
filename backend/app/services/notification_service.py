@@ -5,8 +5,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError
-from app.database.models import Notification
+from app.core.permissions import assert_resource_owner, owner_filter
+from app.database.models import Notification, User
 from app.privacy.redaction.redactor import redact_text
 from app.schemas.compliance import NotificationListResponse, NotificationResponse
 
@@ -71,20 +71,27 @@ def create_notification(
 def list_notifications(
     db: Session,
     *,
+    user: Optional[User] = None,
     is_read: Optional[bool] = None,
     notification_type: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
 ) -> NotificationListResponse:
-    q = db.query(Notification)
+    base = db.query(Notification).filter(*owner_filter(Notification, user))
+    q = base
     if is_read is not None:
         q = q.filter(Notification.is_read.is_(is_read))
     if notification_type:
         q = q.filter(Notification.notification_type == notification_type)
 
     total = q.count()
-    unread_count = db.query(Notification).filter(Notification.is_read.is_(False)).count()
-    rows = q.order_by(Notification.created_at.desc()).offset(max(0, offset)).limit(min(200, max(1, limit))).all()
+    unread_count = base.filter(Notification.is_read.is_(False)).count()
+    rows = (
+        q.order_by(Notification.created_at.desc())
+        .offset(max(0, offset))
+        .limit(min(200, max(1, limit)))
+        .all()
+    )
     return NotificationListResponse(
         items=[to_notification_response(r) for r in rows],
         total=total,
@@ -92,10 +99,12 @@ def list_notifications(
     )
 
 
-def mark_notification_read(db: Session, notification_id: str) -> NotificationResponse:
+def mark_notification_read(
+    db: Session, notification_id: str, *, user: Optional[User] = None
+) -> NotificationResponse:
     row = db.query(Notification).filter(Notification.id == notification_id).first()
-    if not row:
-        raise NotFoundError("Notification", notification_id)
+    assert_resource_owner(row, user, "Notification", notification_id)
+    assert row is not None
     if not row.is_read:
         row.is_read = True
         row.read_at = datetime.now(timezone.utc)
@@ -104,9 +113,15 @@ def mark_notification_read(db: Session, notification_id: str) -> NotificationRes
     return to_notification_response(row)
 
 
-def mark_all_notifications_read(db: Session) -> dict[str, int]:
+def mark_all_notifications_read(
+    db: Session, *, user: Optional[User] = None
+) -> dict[str, int]:
     now = datetime.now(timezone.utc)
-    unread_rows = db.query(Notification).filter(Notification.is_read.is_(False)).all()
+    unread_rows = (
+        db.query(Notification)
+        .filter(*owner_filter(Notification, user), Notification.is_read.is_(False))
+        .all()
+    )
     for row in unread_rows:
         row.is_read = True
         row.read_at = now
@@ -114,9 +129,10 @@ def mark_all_notifications_read(db: Session) -> dict[str, int]:
     return {"marked_read": len(unread_rows)}
 
 
-def delete_notification(db: Session, notification_id: str) -> None:
+def delete_notification(
+    db: Session, notification_id: str, *, user: Optional[User] = None
+) -> None:
     row = db.query(Notification).filter(Notification.id == notification_id).first()
-    if not row:
-        raise NotFoundError("Notification", notification_id)
+    assert_resource_owner(row, user, "Notification", notification_id)
     db.delete(row)
     db.commit()

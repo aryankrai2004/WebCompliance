@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.compliance.applicability import ApplicabilityInput, evaluate_applicability
 from app.core.config import get_settings
 from app.core.exceptions import AuthorizationRequiredError, NotFoundError, PrivacyPolicyError
+from app.core.permissions import assert_resource_owner, owner_filter
 from app.database.models import (
     ApplicabilityAssessment,
     AssessmentResult,
@@ -18,7 +19,9 @@ from app.database.models import (
     DsarTestRecord,
     ManualEvidence,
     Project,
+    Scan,
     ScanSchedule,
+    User,
 )
 from app.privacy.storage.local_storage import resolve_safe_local_path, sanitize_filename
 from app.schemas.compliance import (
@@ -81,7 +84,12 @@ def create_applicability_assessment(
     db: Session,
     payload: ApplicabilityCreateRequest,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> ApplicabilityResponse:
+    if payload.project_id:
+        proj = db.query(Project).filter(Project.id == payload.project_id).first()
+        assert_resource_owner(proj, user, "Project", payload.project_id, owner_col="owner_id")
     eval_res = evaluate_applicability(
         ApplicabilityInput(
             organization_name=payload.organization_name,
@@ -100,6 +108,7 @@ def create_applicability_assessment(
         )
     )
     row = ApplicabilityAssessment(
+        user_id=user.id if user else None,
         project_id=payload.project_id,
         organization_name=payload.organization_name,
         hipaa_covered_entity=payload.hipaa_covered_entity,
@@ -124,6 +133,7 @@ def create_applicability_assessment(
     db.add(row)
     db.add(
         AuditLog(
+            user_id=user.id if user else None,
             actor=actor,
             action="APPLICABILITY_EVALUATED",
             resource_type="applicability",
@@ -136,8 +146,15 @@ def create_applicability_assessment(
     return _to_applicability_response(row)
 
 
-def list_applicability_assessments(db: Session) -> list[ApplicabilityResponse]:
-    rows = db.query(ApplicabilityAssessment).order_by(ApplicabilityAssessment.created_at.desc()).all()
+def list_applicability_assessments(
+    db: Session, *, user: Optional[User] = None
+) -> list[ApplicabilityResponse]:
+    rows = (
+        db.query(ApplicabilityAssessment)
+        .filter(*owner_filter(ApplicabilityAssessment, user))
+        .order_by(ApplicabilityAssessment.created_at.desc())
+        .all()
+    )
     return [_to_applicability_response(r) for r in rows]
 
 
@@ -169,10 +186,11 @@ def _to_manual_evidence_response(row: ManualEvidence) -> ManualEvidenceResponse:
 def list_manual_evidence(
     db: Session,
     *,
+    user: Optional[User] = None,
     control_id: Optional[str] = None,
     scan_id: Optional[str] = None,
 ) -> list[ManualEvidenceResponse]:
-    q = db.query(ManualEvidence)
+    q = db.query(ManualEvidence).filter(*owner_filter(ManualEvidence, user))
     if control_id:
         q = q.filter(ManualEvidence.control_id == control_id)
     if scan_id:
@@ -185,11 +203,20 @@ def create_manual_evidence(
     db: Session,
     payload: ManualEvidenceCreateRequest,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> ManualEvidenceResponse:
     ctrl = db.query(ComplianceControl).filter(ComplianceControl.id == payload.control_id).first()
     if not ctrl:
         raise NotFoundError("ComplianceControl", payload.control_id)
+    if payload.project_id:
+        proj = db.query(Project).filter(Project.id == payload.project_id).first()
+        assert_resource_owner(proj, user, "Project", payload.project_id, owner_col="owner_id")
+    if payload.scan_id:
+        scan = db.query(Scan).filter(Scan.id == payload.scan_id).first()
+        assert_resource_owner(scan, user, "Scan", payload.scan_id)
     row = ManualEvidence(
+        user_id=user.id if user else None,
         project_id=payload.project_id,
         scan_id=payload.scan_id,
         control_id=payload.control_id,
@@ -203,6 +230,7 @@ def create_manual_evidence(
     db.add(row)
     db.add(
         AuditLog(
+            user_id=user.id if user else None,
             actor=actor,
             action="MANUAL_EVIDENCE_CREATED",
             resource_type="manual_evidence",
@@ -220,11 +248,13 @@ async def upload_manual_evidence_attachment(
     evidence_id: str,
     file: UploadFile,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> ManualEvidenceResponse:
     settings = get_settings()
     row = db.query(ManualEvidence).filter(ManualEvidence.id == evidence_id).first()
-    if not row:
-        raise NotFoundError("ManualEvidence", evidence_id)
+    assert_resource_owner(row, user, "ManualEvidence", evidence_id)
+    assert row is not None
 
     orig_name = file.filename or "attachment.bin"
     ext = Path(orig_name).suffix.lower()
@@ -263,10 +293,14 @@ async def upload_manual_evidence_attachment(
     return _to_manual_evidence_response(row)
 
 
-def get_manual_evidence_attachment_path(db: Session, evidence_id: str) -> tuple[Path, str]:
+def get_manual_evidence_attachment_path(
+    db: Session, evidence_id: str, *, user: Optional[User] = None
+) -> tuple[Path, str]:
     settings = get_settings()
     row = db.query(ManualEvidence).filter(ManualEvidence.id == evidence_id).first()
-    if not row or not row.attachment_name:
+    assert_resource_owner(row, user, "ManualEvidence", evidence_id)
+    assert row is not None
+    if not row.attachment_name:
         raise NotFoundError("ManualEvidence attachment", evidence_id)
     path = resolve_safe_local_path(
         settings.resolved_evidence_dir, "manual", row.id, row.attachment_name
@@ -280,10 +314,12 @@ def review_manual_evidence(
     db: Session,
     evidence_id: str,
     payload: ManualEvidenceReviewRequest,
+    *,
+    user: Optional[User] = None,
 ) -> ManualEvidenceResponse:
     row = db.query(ManualEvidence).filter(ManualEvidence.id == evidence_id).first()
-    if not row:
-        raise NotFoundError("ManualEvidence", evidence_id)
+    assert_resource_owner(row, user, "ManualEvidence", evidence_id)
+    assert row is not None
 
     now = datetime.now(timezone.utc)
     row.approval_status = payload.approval_status
@@ -326,8 +362,13 @@ def review_manual_evidence(
 # --- DSAR Request Tracking ---
 
 
-def list_dsar_records(db: Session) -> list[DsarTestResponse]:
-    rows = db.query(DsarTestRecord).order_by(DsarTestRecord.created_at.desc()).all()
+def list_dsar_records(db: Session, *, user: Optional[User] = None) -> list[DsarTestResponse]:
+    rows = (
+        db.query(DsarTestRecord)
+        .filter(*owner_filter(DsarTestRecord, user))
+        .order_by(DsarTestRecord.created_at.desc())
+        .all()
+    )
     return [
         DsarTestResponse(
             id=r.id,
@@ -350,8 +391,17 @@ def create_dsar_record(
     db: Session,
     payload: DsarTestCreateRequest,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> DsarTestResponse:
+    if payload.project_id:
+        proj = db.query(Project).filter(Project.id == payload.project_id).first()
+        assert_resource_owner(proj, user, "Project", payload.project_id, owner_col="owner_id")
+    if payload.scan_id:
+        scan = db.query(Scan).filter(Scan.id == payload.scan_id).first()
+        assert_resource_owner(scan, user, "Scan", payload.scan_id)
     row = DsarTestRecord(
+        user_id=user.id if user else None,
         project_id=payload.project_id,
         scan_id=payload.scan_id,
         right_type=payload.right_type,
@@ -365,6 +415,7 @@ def create_dsar_record(
     db.add(row)
     db.add(
         AuditLog(
+            user_id=user.id if user else None,
             actor=actor,
             action="DSAR_RECORD_CREATED",
             resource_type="dsar",
@@ -405,8 +456,13 @@ def _to_schedule_response(row: ScanSchedule) -> ScanScheduleResponse:
     )
 
 
-def list_schedules(db: Session) -> list[ScanScheduleResponse]:
-    rows = db.query(ScanSchedule).order_by(ScanSchedule.created_at.desc()).all()
+def list_schedules(db: Session, *, user: Optional[User] = None) -> list[ScanScheduleResponse]:
+    rows = (
+        db.query(ScanSchedule)
+        .filter(*owner_filter(ScanSchedule, user))
+        .order_by(ScanSchedule.created_at.desc())
+        .all()
+    )
     return [_to_schedule_response(r) for r in rows]
 
 
@@ -414,16 +470,19 @@ def create_schedule(
     db: Session,
     payload: ScanScheduleCreateRequest,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> ScanScheduleResponse:
     if not payload.authorization_confirmed:
         raise AuthorizationRequiredError(
             "Explicit authorization confirmation is required to schedule recurring scans."
         )
     project = db.query(Project).filter(Project.id == payload.project_id).first()
-    if not project:
-        raise NotFoundError("Project", payload.project_id)
+    assert_resource_owner(project, user, "Project", payload.project_id, owner_col="owner_id")
+    assert project is not None
 
     row = ScanSchedule(
+        user_id=user.id if user else project.owner_id,
         project_id=payload.project_id,
         cron_expression=payload.cron_expression,
         framework_mode=payload.framework_mode,
@@ -433,6 +492,7 @@ def create_schedule(
     db.add(row)
     db.add(
         AuditLog(
+            user_id=user.id if user else row.user_id,
             actor=actor,
             action="SCHEDULE_CREATED",
             resource_type="schedule",
@@ -445,12 +505,15 @@ def create_schedule(
     return _to_schedule_response(row)
 
 
-def delete_schedule(db: Session, schedule_id: str, actor: str = "auditor") -> None:
+def delete_schedule(
+    db: Session, schedule_id: str, actor: str = "auditor", *, user: Optional[User] = None
+) -> None:
     row = db.query(ScanSchedule).filter(ScanSchedule.id == schedule_id).first()
-    if not row:
-        raise NotFoundError("ScanSchedule", schedule_id)
+    assert_resource_owner(row, user, "ScanSchedule", schedule_id)
+    assert row is not None
     db.add(
         AuditLog(
+            user_id=user.id if user else row.user_id,
             actor=actor,
             action="SCHEDULE_DELETED",
             resource_type="schedule",

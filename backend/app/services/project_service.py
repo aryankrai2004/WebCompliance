@@ -2,11 +2,25 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+from typing import Optional
+
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError
-from app.database.models import AuditLog, Project, ProjectScope
+from app.core.permissions import assert_resource_owner, owner_filter
+from app.database.models import (
+    ApplicabilityAssessment,
+    AuditLog,
+    DsarTestRecord,
+    ManualEvidence,
+    Notification,
+    Project,
+    ProjectScope,
+    Scan,
+    ScanSchedule,
+    SecurityAlert,
+    User,
+)
 from app.scanner.scope_validator import ScopePolicy, ScopeValidator
 from app.schemas.project import (
     ProjectCreateRequest,
@@ -14,6 +28,7 @@ from app.schemas.project import (
     ProjectScopeInput,
     ProjectUpdateRequest,
 )
+from app.services.reset_service import delete_scans_and_artifacts, safe_delete_local_files
 
 
 def _to_project_response(project: Project) -> ProjectResponse:
@@ -58,25 +73,37 @@ def _validate_target_and_scope(target_url: str, scope: ProjectScopeInput) -> str
     return (urlsplit(target_url).hostname or "").lower()
 
 
-def list_projects(db: Session) -> list[ProjectResponse]:
-    rows = db.query(Project).order_by(Project.updated_at.desc()).all()
+def list_projects(db: Session, *, user: Optional[User] = None) -> list[ProjectResponse]:
+    rows = (
+        db.query(Project)
+        .filter(*owner_filter(Project, user, owner_col="owner_id"))
+        .order_by(Project.updated_at.desc())
+        .all()
+    )
     return [_to_project_response(p) for p in rows]
 
 
-def get_project(db: Session, project_id: str) -> ProjectResponse:
+def get_project(db: Session, project_id: str, *, user: Optional[User] = None) -> ProjectResponse:
     project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise NotFoundError("Project", project_id)
+    assert_resource_owner(project, user, "Project", project_id, owner_col="owner_id")
+    assert project is not None
     return _to_project_response(project)
 
 
-def create_project(db: Session, payload: ProjectCreateRequest, actor: str = "auditor") -> ProjectResponse:
+def create_project(
+    db: Session,
+    payload: ProjectCreateRequest,
+    actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
+) -> ProjectResponse:
     domain = _validate_target_and_scope(payload.target_url, payload.scope)
     project = Project(
         name=payload.name.strip(),
         description=payload.description.strip(),
         target_url=payload.target_url.strip(),
         domain=domain,
+        owner_id=user.id if user else None,
     )
     db.add(project)
     db.flush()
@@ -96,6 +123,7 @@ def create_project(db: Session, payload: ProjectCreateRequest, actor: str = "aud
     db.add(scope)
     db.add(
         AuditLog(
+            user_id=user.id if user else None,
             actor=actor,
             action="PROJECT_CREATED",
             resource_type="project",
@@ -113,10 +141,12 @@ def update_project(
     project_id: str,
     payload: ProjectUpdateRequest,
     actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
 ) -> ProjectResponse:
     project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise NotFoundError("Project", project_id)
+    assert_resource_owner(project, user, "Project", project_id, owner_col="owner_id")
+    assert project is not None
 
     next_url = payload.target_url.strip() if payload.target_url else project.target_url
     next_scope = payload.scope or _to_project_response(project).scope
@@ -142,6 +172,7 @@ def update_project(
 
     db.add(
         AuditLog(
+            user_id=user.id if user else project.owner_id,
             actor=actor,
             action="PROJECT_UPDATED",
             resource_type="project",
@@ -154,18 +185,54 @@ def update_project(
     return _to_project_response(project)
 
 
-def delete_project(db: Session, project_id: str, actor: str = "auditor") -> None:
+def delete_project(
+    db: Session,
+    project_id: str,
+    actor: str = "auditor",
+    *,
+    user: Optional[User] = None,
+) -> None:
     project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise NotFoundError("Project", project_id)
+    assert_resource_owner(project, user, "Project", project_id, owner_col="owner_id")
+    assert project is not None
+
+    scan_ids = [
+        r[0]
+        for r in db.query(Scan.id)
+        .filter(Scan.project_id == project.id, *owner_filter(Scan, user))
+        .all()
+    ]
+    res = delete_scans_and_artifacts(db, scan_ids, user=user)
+
+    db.query(SecurityAlert).filter(
+        SecurityAlert.project_id == project.id, *owner_filter(SecurityAlert, user)
+    ).delete(synchronize_session=False)
+    db.query(Notification).filter(
+        Notification.project_id == project.id, *owner_filter(Notification, user)
+    ).delete(synchronize_session=False)
+    db.query(ScanSchedule).filter(ScanSchedule.project_id == project.id).delete(
+        synchronize_session=False
+    )
+    db.query(ApplicabilityAssessment).filter(
+        ApplicabilityAssessment.project_id == project.id
+    ).update({ApplicabilityAssessment.project_id: None}, synchronize_session=False)
+    db.query(ManualEvidence).filter(ManualEvidence.project_id == project.id).update(
+        {ManualEvidence.project_id: None}, synchronize_session=False
+    )
+    db.query(DsarTestRecord).filter(DsarTestRecord.project_id == project.id).update(
+        {DsarTestRecord.project_id: None}, synchronize_session=False
+    )
     db.add(
         AuditLog(
+            user_id=user.id if user else project.owner_id,
             actor=actor,
             action="PROJECT_DELETED",
             resource_type="project",
             resource_id=project.id,
-            detail=f"Deleted project {project.name} ({project.domain})",
+            detail=f"Deleted project {project.name} ({project.domain}) and {len(scan_ids)} scan(s)",
         )
     )
     db.delete(project)
     db.commit()
+
+    safe_delete_local_files(res.get("_files", []), res.get("_dirs", []))  # type: ignore[arg-type]

@@ -21,10 +21,11 @@ def list_notifications(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> NotificationListResponse:
     return notification_service.list_notifications(
         db,
+        user=user,
         is_read=is_read,
         notification_type=notification_type,
         limit=limit,
@@ -36,23 +37,23 @@ def list_notifications(
 def mark_read(
     notification_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> NotificationResponse:
-    return notification_service.mark_notification_read(db, notification_id)
+    return notification_service.mark_notification_read(db, notification_id, user=user)
 
 
 @router.post("/read-all")
 def mark_all_read(
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, int]:
-    return notification_service.mark_all_notifications_read(db)
+    return notification_service.mark_all_notifications_read(db, user=user)
 
 
 @router.delete("/{notification_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_notification(
     notification_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> None:
-    notification_service.delete_notification(db, notification_id)
+    notification_service.delete_notification(db, notification_id, user=user)

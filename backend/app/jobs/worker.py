@@ -115,6 +115,7 @@ async def execute_scan_job(
         _append_log(scan, "INFO", "Queue", f"Worker started scan {scan.id} for {scan.domain}.")
         notification_service.create_notification(
             db,
+            user_id=scan.user_id,
             notification_type="SCAN_STARTED",
             title=f"Scan Started: {scan.domain}",
             message=f"Background worker started {scan.frameworks} assessment ({scan.id}) for {scan.target_url}.",
@@ -178,6 +179,17 @@ async def execute_scan_job(
             _update_step(scan, "Cancelled", status_override="CANCELLED")
             if job:
                 job.status = "CANCELLED"
+            notification_service.create_notification(
+                db,
+                user_id=scan.user_id,
+                notification_type="SCAN_CANCELLED",
+                title=f"Scan Cancelled: {scan.domain}",
+                message=f"Assessment {scan.id} was cancelled before completion.",
+                severity="Info",
+                project_id=scan.project_id,
+                scan_id=scan.id,
+                related_url="/history",
+            )
             db.commit()
             return
 
@@ -218,6 +230,7 @@ async def execute_scan_job(
 
         db.add(
             AuditLog(
+                user_id=scan.user_id,
                 actor="worker",
                 action="SCAN_COMPLETED",
                 resource_type="scan",
@@ -227,6 +240,7 @@ async def execute_scan_job(
         )
         notification_service.create_notification(
             db,
+            user_id=scan.user_id,
             notification_type="SCAN_COMPLETED",
             title=f"Scan Completed: {scan.domain}",
             message=f"Assessment {scan.id} finished ({summary.controls_evaluated} controls, {summary.findings_created} findings).",
@@ -252,6 +266,7 @@ async def execute_scan_job(
                 alert_service.generate_scan_failure_alert(db, scan, err_safe)
                 notification_service.create_notification(
                     db,
+                    user_id=scan.user_id,
                     notification_type="SCAN_FAILED",
                     title=f"Scan Failed: {scan.domain}",
                     message=f"Assessment {scan.id} failed unexpectedly: {err_safe}",

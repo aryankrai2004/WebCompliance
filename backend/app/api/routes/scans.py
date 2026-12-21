@@ -46,7 +46,7 @@ async def create_scan(
     user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
     actor = user.username if user else "auditor"
-    scan = scan_service.create_scan(db, payload, actor=actor)
+    scan = scan_service.create_scan(db, payload, user=user, actor=actor)
     settings = get_settings()
     if settings.worker_mode == "embedded" or payload.synthetic_account is not None:
         schedule_background_scan(scan.id)
@@ -62,10 +62,11 @@ def list_scans(
     date_to: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[ScanRecordResponse]:
     return scan_service.list_scans(
         db,
+        user=user,
         project_id=project_id,
         status=status,
         framework=framework,
@@ -75,59 +76,78 @@ def list_scans(
     )
 
 
+@router.delete("")
+def delete_all_scans(
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_current_user),
+) -> dict[str, int]:
+    actor = user.username if user else "auditor"
+    return scan_service.delete_all_scans(db, user=user, actor=actor)
+
+
 @router.get("/compare")
 def compare_scans(
     baseline: str = Query(...),
     current: str = Query(...),
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, Any]:
-    return scan_service.compare_scans(db, baseline, current)
+    return scan_service.compare_scans(db, baseline, current, user=user)
 
 
 @router.get("/{scan_id}", response_model=ScanExecutionResponse)
 def get_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
-    return scan_service.get_scan(db, scan_id)
+    return scan_service.get_scan(db, scan_id, user=user)
 
 
 @router.get("/{scan_id}/progress", response_model=ScanExecutionResponse)
 def get_scan_progress(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
-    return scan_service.get_scan(db, scan_id)
+    return scan_service.get_scan(db, scan_id, user=user)
 
 
 @router.post("/{scan_id}/pause", response_model=ScanExecutionResponse)
 def pause_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
-    return scan_service.pause_scan(db, scan_id)
+    return scan_service.pause_scan(db, scan_id, user=user)
 
 
 @router.post("/{scan_id}/resume", response_model=ScanExecutionResponse)
 def resume_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
-    return scan_service.resume_scan(db, scan_id)
+    return scan_service.resume_scan(db, scan_id, user=user)
 
 
 @router.post("/{scan_id}/cancel", response_model=ScanExecutionResponse)
 def cancel_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
-    return scan_service.cancel_scan(db, scan_id)
+    return scan_service.cancel_scan(db, scan_id, user=user)
+
+
+@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_scan(
+    scan_id: str,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_current_user),
+) -> None:
+    actor = user.username if user else "auditor"
+    scan_service.delete_scan(db, scan_id, user=user, actor=actor)
 
 
 @router.post("/{scan_id}/retest", response_model=ScanExecutionResponse, status_code=status.HTTP_201_CREATED)
@@ -137,7 +157,7 @@ async def retest_scan(
     user: User | None = Depends(get_optional_current_user),
 ) -> ScanExecutionResponse:
     actor = user.username if user else "auditor"
-    scan = scan_service.create_retest_scan(db, scan_id, actor=actor)
+    scan = scan_service.create_retest_scan(db, scan_id, user=user, actor=actor)
     if get_settings().worker_mode == "embedded":
         schedule_background_scan(scan.id)
     return scan_service.to_scan_execution_response(scan)

@@ -8,7 +8,7 @@ from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import AuthenticationError, PermissionDeniedError
+from app.core.exceptions import AuthenticationError, NotFoundError, PermissionDeniedError
 from app.core.security import decode_access_token
 from app.database.database import get_db
 from app.database.models import RevokedToken, User, UserSession
@@ -122,3 +122,37 @@ def require_admin_role(
     if user.role != "admin":
         raise PermissionDeniedError("Admin privileges required.")
     return user
+
+
+def owner_filter(model: type, user: Optional[User], *, owner_col: str = "user_id") -> list:
+    """Return SQLAlchemy filter clauses enforcing strict per-user ownership and excluding unassigned legacy rows."""
+    clauses = []
+    if hasattr(model, "is_legacy_unassigned"):
+        clauses.append(getattr(model, "is_legacy_unassigned").is_(False))
+    col = getattr(model, owner_col)
+    if user is not None:
+        clauses.append(col == user.id)
+    else:
+        clauses.append(col.is_(None))
+    return clauses
+
+
+def assert_resource_owner(
+    row: object | None,
+    user: Optional[User],
+    resource_name: str,
+    identifier: str,
+    *,
+    owner_col: str = "user_id",
+):
+    """Verify row exists, is not legacy-unassigned, and belongs to the current user (404 on mismatch to block IDOR)."""
+    if row is None or getattr(row, "is_legacy_unassigned", False):
+        raise NotFoundError(resource_name, identifier)
+    row_owner = getattr(row, owner_col, None)
+    if user is not None:
+        if row_owner != user.id:
+            raise NotFoundError(resource_name, identifier)
+    else:
+        if row_owner is not None:
+            raise NotFoundError(resource_name, identifier)
+    return row

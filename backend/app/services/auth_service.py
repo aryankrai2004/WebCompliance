@@ -34,11 +34,21 @@ from app.core.security import (
     verify_password,
 )
 from app.database.models import (
+    ApplicabilityAssessment,
     AuditLog,
+    DsarTestRecord,
+    Evidence,
+    Finding,
+    ManualEvidence,
     Notification,
     Project,
+    Report,
+    ReviewerComment,
     RevokedToken,
+    Scan,
+    ScanSchedule,
     SearchHistory,
+    SecurityAlert,
     User,
     UserSession,
 )
@@ -964,10 +974,25 @@ def delete_user_account(
         result="SUCCESS",
         detail="Deleted user credentials, active sessions, and personal search history; compliance records retained.",
     )
-    db.query(Project).filter(Project.owner_id == user_id).update({Project.owner_id: None}, synchronize_session=False)
-    db.query(Notification).filter(Notification.user_id == user_id).update(
-        {Notification.user_id: None}, synchronize_session=False
+    db.query(Project).filter(Project.owner_id == user_id).update(
+        {Project.owner_id: None, Project.is_legacy_unassigned: True}, synchronize_session=False
     )
+    for model in (
+        ApplicabilityAssessment,
+        Scan,
+        Finding,
+        Evidence,
+        DsarTestRecord,
+        Report,
+        ManualEvidence,
+        ReviewerComment,
+        ScanSchedule,
+        SecurityAlert,
+        Notification,
+    ):
+        db.query(model).filter(model.user_id == user_id).update(
+            {model.user_id: None, model.is_legacy_unassigned: True}, synchronize_session=False
+        )
     db.query(SearchHistory).filter(SearchHistory.user_id == user_id).delete(synchronize_session=False)
     db.delete(user)
     db.commit()

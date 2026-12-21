@@ -2,14 +2,24 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError, ScopeViolationError
-from app.database.models import AuditLog, Finding, Scan, ScanConfiguration
+from app.core.exceptions import ScopeViolationError
+from app.core.permissions import assert_resource_owner, owner_filter
+from app.database.models import (
+    ApplicabilityAssessment,
+    AuditLog,
+    Finding,
+    Project,
+    Scan,
+    ScanConfiguration,
+    User,
+)
+from app.services.reset_service import delete_scans_and_artifacts, safe_delete_local_files
 from app.jobs.queue import (
     enqueue_scan_job,
     request_job_cancellation,
@@ -229,10 +239,27 @@ def create_scan(
     db: Session,
     payload: ScanCreateRequest,
     *,
+    user: Optional[User] = None,
+    user_id: Optional[str] = None,
     resolve_dns: bool = True,
     actor: str = "auditor",
     scan_type: str = "INITIAL",
 ) -> Scan:
+    effective_user_id = user.id if user is not None else user_id
+    if payload.project_id:
+        proj = db.query(Project).filter(Project.id == payload.project_id).first()
+        assert_resource_owner(proj, user, "Project", payload.project_id, owner_col="owner_id")
+    if payload.parent_scan_id:
+        parent = db.query(Scan).filter(Scan.id == payload.parent_scan_id).first()
+        assert_resource_owner(parent, user, "Scan", payload.parent_scan_id)
+    if payload.applicability_id:
+        app_rec = (
+            db.query(ApplicabilityAssessment)
+            .filter(ApplicabilityAssessment.id == payload.applicability_id)
+            .first()
+        )
+        assert_resource_owner(app_rec, user, "ApplicabilityAssessment", payload.applicability_id)
+
     settings = get_settings()
     policy = ScopePolicy(
         target_url=payload.target_url.strip(),
@@ -262,6 +289,7 @@ def create_scan(
     steps = _initial_steps(payload.framework_mode, payload.modules.browser_inspection, has_synth)
 
     scan = Scan(
+        user_id=effective_user_id,
         project_id=payload.project_id,
         parent_scan_id=payload.parent_scan_id,
         applicability_id=payload.applicability_id,
@@ -297,6 +325,7 @@ def create_scan(
     db.add(cfg)
     db.add(
         AuditLog(
+            user_id=effective_user_id,
             actor=actor,
             action="SCAN_CREATED",
             resource_type="scan",
@@ -333,12 +362,13 @@ def create_retest_scan(
     db: Session,
     baseline_scan_id: str,
     *,
+    user: Optional[User] = None,
     resolve_dns: bool = True,
     actor: str = "auditor",
 ) -> Scan:
     baseline = db.query(Scan).filter(Scan.id == baseline_scan_id).first()
-    if not baseline or not baseline.configuration:
-        raise NotFoundError("Scan", baseline_scan_id)
+    assert_resource_owner(baseline, user, "Scan", baseline_scan_id)
+    assert baseline is not None and baseline.configuration is not None
 
     cfg = baseline.configuration
     modules = json.loads(cfg.modules_json or "{}")
@@ -360,16 +390,21 @@ def create_retest_scan(
         privacySafeguards=safeguards,
         openapiSpecRaw=cfg.openapi_spec_raw,
     )
-    return create_scan(db, payload, resolve_dns=resolve_dns, actor=actor, scan_type="RETEST")
+    return create_scan(db, payload, user=user, resolve_dns=resolve_dns, actor=actor, scan_type="RETEST")
 
 
-def compare_scans(db: Session, baseline_id: str, current_id: str) -> dict[str, Any]:
+def compare_scans(
+    db: Session,
+    baseline_id: str,
+    current_id: str,
+    *,
+    user: Optional[User] = None,
+) -> dict[str, Any]:
     base_scan = db.query(Scan).filter(Scan.id == baseline_id).first()
+    assert_resource_owner(base_scan, user, "Scan", baseline_id)
     curr_scan = db.query(Scan).filter(Scan.id == current_id).first()
-    if not base_scan:
-        raise NotFoundError("Scan", baseline_id)
-    if not curr_scan:
-        raise NotFoundError("Scan", current_id)
+    assert_resource_owner(curr_scan, user, "Scan", current_id)
+    assert base_scan is not None and curr_scan is not None
 
     base_findings = {
         f.control_id: f for f in db.query(Finding).filter(Finding.scan_id == baseline_id).all()
@@ -434,6 +469,7 @@ def compare_scans(db: Session, baseline_id: str, current_id: str) -> dict[str, A
 def list_scans(
     db: Session,
     *,
+    user: Optional[User] = None,
     project_id: str | None = None,
     status: str | None = None,
     framework: str | None = None,
@@ -441,7 +477,7 @@ def list_scans(
     date_to: str | None = None,
     search: str | None = None,
 ) -> list[ScanRecordResponse]:
-    q = db.query(Scan)
+    q = db.query(Scan).filter(*owner_filter(Scan, user))
     if project_id and project_id != "ALL":
         q = q.filter(Scan.project_id == project_id)
     if framework and framework != "ALL":
@@ -453,7 +489,10 @@ def list_scans(
             pass
     if date_to:
         try:
-            q = q.filter(Scan.created_at <= datetime.fromisoformat(date_to))
+            dt_to = datetime.fromisoformat(date_to)
+            if len(date_to.strip()) == 10:
+                dt_to = dt_to.replace(hour=23, minute=59, second=59)
+            q = q.filter(Scan.created_at <= dt_to)
         except ValueError:
             pass
     rows = q.order_by(Scan.created_at.desc()).all()
@@ -472,23 +511,80 @@ def list_scans(
     return mapped
 
 
-def get_scan(db: Session, scan_id: str) -> ScanExecutionResponse:
+def get_scan(db: Session, scan_id: str, *, user: Optional[User] = None) -> ScanExecutionResponse:
     scan = db.query(Scan).filter(Scan.id == scan_id).first()
-    if not scan:
-        raise NotFoundError("Scan", scan_id)
+    assert_resource_owner(scan, user, "Scan", scan_id)
+    assert scan is not None
     return to_scan_execution_response(scan)
 
 
-def pause_scan(db: Session, scan_id: str) -> ScanExecutionResponse:
+def pause_scan(db: Session, scan_id: str, *, user: Optional[User] = None) -> ScanExecutionResponse:
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    assert_resource_owner(scan, user, "Scan", scan_id)
     scan = request_job_pause(db, scan_id)
     return to_scan_execution_response(scan)
 
 
-def resume_scan(db: Session, scan_id: str) -> ScanExecutionResponse:
+def resume_scan(db: Session, scan_id: str, *, user: Optional[User] = None) -> ScanExecutionResponse:
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    assert_resource_owner(scan, user, "Scan", scan_id)
     scan = request_job_resume(db, scan_id)
     return to_scan_execution_response(scan)
 
 
-def cancel_scan(db: Session, scan_id: str) -> ScanExecutionResponse:
+def cancel_scan(db: Session, scan_id: str, *, user: Optional[User] = None) -> ScanExecutionResponse:
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    assert_resource_owner(scan, user, "Scan", scan_id)
     scan = request_job_cancellation(db, scan_id)
     return to_scan_execution_response(scan)
+
+
+def delete_scan(db: Session, scan_id: str, *, user: Optional[User] = None) -> dict[str, int]:
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    assert_resource_owner(scan, user, "Scan", scan_id)
+    res = delete_scans_and_artifacts(db, [scan_id], user=user)
+    db.add(
+        AuditLog(
+            user_id=user.id if user else None,
+            actor=user.username if user else "auditor",
+            action="SCAN_DELETED",
+            resource_type="scan",
+            resource_id=scan_id,
+            detail=f"Deleted scan {scan_id} and associated findings, evidence, alerts, and reports",
+        )
+    )
+    db.commit()
+    files_removed, _ = safe_delete_local_files(res.get("_files", []), res.get("_dirs", []))  # type: ignore[arg-type]
+    return {
+        "scans_deleted": int(res["scans"]),
+        "findings_deleted": int(res["findings"]),
+        "evidence_deleted": int(res["evidence"]),
+        "reports_deleted": int(res["reports"]),
+        "alerts_deleted": int(res["alerts"]),
+        "files_removed": files_removed,
+    }
+
+
+def delete_all_scans(db: Session, *, user: Optional[User] = None) -> dict[str, int]:
+    scan_ids = [r[0] for r in db.query(Scan.id).filter(*owner_filter(Scan, user)).all()]
+    res = delete_scans_and_artifacts(db, scan_ids, user=user)
+    db.add(
+        AuditLog(
+            user_id=user.id if user else None,
+            actor=user.username if user else "auditor",
+            action="ALL_SCANS_DELETED",
+            resource_type="scan",
+            resource_id=user.id if user else "",
+            detail=f"Deleted {res['scans']} scan(s) for current user",
+        )
+    )
+    db.commit()
+    files_removed, _ = safe_delete_local_files(res.get("_files", []), res.get("_dirs", []))  # type: ignore[arg-type]
+    return {
+        "scans_deleted": int(res["scans"]),
+        "findings_deleted": int(res["findings"]),
+        "evidence_deleted": int(res["evidence"]),
+        "reports_deleted": int(res["reports"]),
+        "alerts_deleted": int(res["alerts"]),
+        "files_removed": files_removed,
+    }

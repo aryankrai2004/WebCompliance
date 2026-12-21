@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.compliance.gdpr.controls import GDPR_CONTROLS
 from app.compliance.hipaa.controls import HIPAA_CONTROLS
+from app.core.permissions import owner_filter
 from app.database.models import (
     AssessmentResult,
     AuditLog,
@@ -16,6 +17,7 @@ from app.database.models import (
     Project,
     Scan,
     SecurityAlert,
+    User,
 )
 from app.schemas.compliance import FrameworkSummaryResponse
 from app.services.alert_service import to_alert_response
@@ -25,10 +27,12 @@ def _compute_framework_summary(
     db: Session,
     framework: str,
     *,
+    user: Optional[User] = None,
     project_id: Optional[str] = None,
 ) -> FrameworkSummaryResponse:
     total_registered = len(HIPAA_CONTROLS) if framework == "HIPAA" else len(GDPR_CONTROLS)
     q = db.query(Scan).filter(
+        *owner_filter(Scan, user),
         Scan.status == "COMPLETED",
         Scan.frameworks.in_([framework, "BOTH"]),
     )
@@ -88,7 +92,7 @@ def _compute_framework_summary(
     )
     approved_manual = (
         db.query(ManualEvidence)
-        .filter(ManualEvidence.approval_status == "APPROVED")
+        .filter(*owner_filter(ManualEvidence, user), ManualEvidence.approval_status == "APPROVED")
         .count()
     )
     manual_cov = (
@@ -127,14 +131,15 @@ def _compute_framework_summary(
 def get_dashboard_summary(
     db: Session,
     *,
+    user: Optional[User] = None,
     days: int | None = None,
     project_id: Optional[str] = None,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=days) if days and days > 0 else None
 
-    scans_q = db.query(Scan)
-    findings_q = db.query(Finding)
+    scans_q = db.query(Scan).filter(*owner_filter(Scan, user))
+    findings_q = db.query(Finding).filter(*owner_filter(Finding, user))
     if project_id and project_id != "ALL":
         scans_q = scans_q.filter(Scan.project_id == project_id)
         findings_q = findings_q.filter(Finding.project_id == project_id)
@@ -144,24 +149,20 @@ def get_dashboard_summary(
 
     scans = scans_q.all()
     findings = findings_q.all()
-    projects = db.query(Project).all()
+    projects = db.query(Project).filter(*owner_filter(Project, user, owner_col="owner_id")).all()
     projects_by_id = {p.id: p.name for p in projects}
 
     res_q = db.query(AssessmentResult).filter(AssessmentResult.status != "NOT_APPLICABLE")
     if scans:
         scan_ids = [s.id for s in scans]
-        hipaa_evaluated_count = (
-            res_q.filter(
-                AssessmentResult.scan_id.in_(scan_ids),
-                AssessmentResult.framework == "HIPAA",
-            ).count()
-        )
-        gdpr_evaluated_count = (
-            res_q.filter(
-                AssessmentResult.scan_id.in_(scan_ids),
-                AssessmentResult.framework == "GDPR",
-            ).count()
-        )
+        hipaa_evaluated_count = res_q.filter(
+            AssessmentResult.scan_id.in_(scan_ids),
+            AssessmentResult.framework == "HIPAA",
+        ).count()
+        gdpr_evaluated_count = res_q.filter(
+            AssessmentResult.scan_id.in_(scan_ids),
+            AssessmentResult.framework == "GDPR",
+        ).count()
     else:
         hipaa_evaluated_count = 0
         gdpr_evaluated_count = 0
@@ -185,7 +186,12 @@ def get_dashboard_summary(
             }
         )
 
-    audit_rows = db.query(AuditLog).order_by(AuditLog.timestamp.desc()).limit(10).all()
+    audit_q = db.query(AuditLog)
+    if user is not None:
+        audit_q = audit_q.filter(AuditLog.user_id == user.id)
+    else:
+        audit_q = audit_q.filter(AuditLog.user_id.is_(None))
+    audit_rows = audit_q.order_by(AuditLog.timestamp.desc()).limit(10).all()
     recent_activity = [
         {
             "id": a.id,
@@ -198,16 +204,22 @@ def get_dashboard_summary(
         for a in audit_rows
     ]
 
-    alerts_q = db.query(SecurityAlert)
+    alerts_q = db.query(SecurityAlert).filter(*owner_filter(SecurityAlert, user))
     if project_id and project_id != "ALL":
         alerts_q = alerts_q.filter(SecurityAlert.project_id == project_id)
     recent_alerts = [
         to_alert_response(a).model_dump(by_alias=True)
         for a in alerts_q.order_by(SecurityAlert.created_at.desc()).limit(6).all()
     ]
-    open_alerts_count = alerts_q.filter(SecurityAlert.status.in_(["OPEN", "ACKNOWLEDGED"])).count()
+    open_alerts_count = alerts_q.filter(
+        SecurityAlert.status.in_(["OPEN", "ACKNOWLEDGED", "IN_PROGRESS"])
+    ).count()
     unread_alerts_count = alerts_q.filter(SecurityAlert.is_read.is_(False)).count()
-    unread_notifications = db.query(Notification).filter(Notification.is_read.is_(False)).count()
+    unread_notifications = (
+        db.query(Notification)
+        .filter(*owner_filter(Notification, user), Notification.is_read.is_(False))
+        .count()
+    )
 
     # Project-wise breakdown
     proj_map: dict[str, dict[str, Any]] = {}
@@ -267,10 +279,10 @@ def get_dashboard_summary(
         "scanStatusDistribution": scan_status_dist,
         "projectActivity": list(proj_map.values()),
         "recentAlerts": recent_alerts,
-        "hipaa": _compute_framework_summary(db, "HIPAA", project_id=project_id).model_dump(
+        "hipaa": _compute_framework_summary(db, "HIPAA", user=user, project_id=project_id).model_dump(
             by_alias=True
         ),
-        "gdpr": _compute_framework_summary(db, "GDPR", project_id=project_id).model_dump(
+        "gdpr": _compute_framework_summary(db, "GDPR", user=user, project_id=project_id).model_dump(
             by_alias=True
         ),
         "activity7d": activity_7d,

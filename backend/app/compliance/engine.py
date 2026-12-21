@@ -224,6 +224,7 @@ def evaluate_and_persist_scan(
         ev_path.write_text(ev_json, encoding="utf-8")
 
         ev = Evidence(
+            user_id=scan.user_id,
             scan_id=scan.id,
             control_id=ctrl.id,
             evidence_type=f"{ctrl.framework.lower()}_check",
@@ -243,6 +244,7 @@ def evaluate_and_persist_scan(
 
             prev_finding = prev_findings_by_ctrl.get(ctrl.id)
             finding = Finding(
+                user_id=scan.user_id,
                 project_id=scan.project_id,
                 scan_id=scan.id,
                 control_id=ctrl.id,
@@ -423,6 +425,7 @@ def evaluate_and_persist_scan(
     if scan.critical_findings > 0:
         notification_service.create_notification(
             db,
+            user_id=scan.user_id,
             notification_type="CRITICAL_FINDING",
             title=f"{scan.critical_findings} Critical Finding(s) on {scan.domain}",
             message=f"Assessment {scan.id} detected {scan.critical_findings} Critical and {scan.high_findings} High issues ({alerts_generated} alert(s) triggered).",
@@ -434,6 +437,7 @@ def evaluate_and_persist_scan(
     elif scan.high_findings > 0:
         notification_service.create_notification(
             db,
+            user_id=scan.user_id,
             notification_type="HIGH_FINDING",
             title=f"{scan.high_findings} High-Severity Finding(s) on {scan.domain}",
             message=f"Assessment {scan.id} detected {scan.high_findings} High-severity issue(s) ({alerts_generated} alert(s) triggered).",

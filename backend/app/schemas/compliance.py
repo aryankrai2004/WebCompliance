@@ -303,6 +303,7 @@ class AlertHistoryEntry(CamelModel):
 
 class SecurityAlertResponse(CamelModel):
     id: str
+    user_id: Optional[str] = None
     project_id: Optional[str] = None
     scan_id: Optional[str] = None
     finding_id: Optional[str] = None
@@ -312,13 +313,16 @@ class SecurityAlertResponse(CamelModel):
     description: str
     severity: Literal["Critical", "High", "Medium", "Low"]
     category: str
-    status: Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"]
+    status: Literal["OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED", "DISMISSED"]
+    assigned_to: Optional[str] = None
+    occurrence_count: int = 1
     related_resource: str
     is_read: bool = False
     created_at: str
     updated_at: str
     acknowledged_at: Optional[str] = None
     resolved_at: Optional[str] = None
+    dismissed_at: Optional[str] = None
     history: list[AlertHistoryEntry] = Field(default_factory=list)
 
 
@@ -327,10 +331,66 @@ class AlertListResponse(CamelModel):
     total: int
     open_count: int
     unread_count: int
+    page: int = 1
+    page_size: int = 50
+    total_pages: int = 1
+
+
+class AlertSummaryResponse(CamelModel):
+    total: int
+    open: int
+    acknowledged: int
+    in_progress: int
+    resolved: int
+    dismissed: int
+    critical: int
+    high: int
+    medium: int
+    low: int
+    unread: int
 
 
 class AlertActionRequest(CamelModel):
     note: str = ""
+
+
+class AlertPatchRequest(CamelModel):
+    status: Optional[Literal["OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED", "DISMISSED"]] = None
+    assigned_to: Optional[str] = Field(default=None, max_length=120)
+    note: str = ""
+
+
+class ResetAssessmentDataRequest(CamelModel):
+    confirm_text: Optional[str] = Field(default=None, max_length=32)
+    include_projects: bool = True
+    include_scans: bool = True
+    include_reports: bool = True
+    include_alerts: bool = True
+    include_notifications: bool = True
+    include_schedules: bool = True
+    include_manual_evidence: bool = True
+    include_dsar: bool = True
+    include_applicability: bool = True
+    include_search_history: bool = False
+
+
+class ResetAssessmentDataResponse(CamelModel):
+    reset_completed: bool = True
+    projects_deleted: int = 0
+    scans_deleted: int = 0
+    findings_deleted: int = 0
+    evidence_deleted: int = 0
+    reports_deleted: int = 0
+    alerts_deleted: int = 0
+    notifications_deleted: int = 0
+    schedules_deleted: int = 0
+    manual_evidence_deleted: int = 0
+    dsar_deleted: int = 0
+    applicability_deleted: int = 0
+    search_history_deleted: int = 0
+    files_removed: int = 0
+    warnings: list[str] = Field(default_factory=list)
+    message: str = "Assessment data reset completed."
 
 
 class NotificationResponse(CamelModel):

@@ -72,8 +72,9 @@ class Project(Base, TimestampMixin):
     target_url: Mapped[str] = mapped_column(String(1024), nullable=False)
     domain: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     owner_id: Mapped[Optional[str]] = mapped_column(
-        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     scope: Mapped[Optional["ProjectScope"]] = relationship(
         back_populates="project", uselist=False, cascade="all, delete-orphan"
@@ -106,9 +107,13 @@ class ApplicabilityAssessment(Base, TimestampMixin):
     __tablename__ = "applicability_assessments"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("APL-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     organization_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     # HIPAA applicability inputs
     hipaa_covered_entity: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -136,15 +141,20 @@ class ApplicabilityAssessment(Base, TimestampMixin):
 class Scan(Base, TimestampMixin):
     __tablename__ = "scans"
     __table_args__ = (
+        Index("ix_scans_user_created", "user_id", "created_at"),
         Index("ix_scans_domain_created", "domain", "created_at"),
         Index("ix_scans_project_created", "project_id", "created_at"),
         Index("ix_scans_status", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("SCN-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     parent_scan_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     applicability_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     scan_type: Mapped[str] = mapped_column(String(24), default="INITIAL", nullable=False)  # INITIAL|RETEST|SCHEDULED
@@ -296,14 +306,19 @@ class AssessmentResult(Base, TimestampMixin):
 class Finding(Base, TimestampMixin):
     __tablename__ = "findings"
     __table_args__ = (
+        Index("ix_findings_user_fw", "user_id", "framework"),
         Index("ix_findings_scan_fw", "scan_id", "framework"),
         Index("ix_findings_severity", "severity"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("FND-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     scan_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False
     )
@@ -361,9 +376,13 @@ class Evidence(Base, TimestampMixin):
     __tablename__ = "evidence"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("EVD-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     scan_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     finding_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("findings.id", ondelete="CASCADE"), nullable=True
     )
@@ -425,12 +444,16 @@ class DsarTestRecord(Base, TimestampMixin):
     __tablename__ = "dsar_test_records"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("DSR-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
     scan_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("scans.id", ondelete="SET NULL"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     right_type: Mapped[str] = mapped_column(String(48), nullable=False)  # Access|Export|Rectification|Erasure|Restriction|Objection|WithdrawConsent
     target_endpoint: Mapped[str] = mapped_column(String(1024), default="", nullable=False)
     execution_mode: Mapped[str] = mapped_column(String(32), default="MANUAL_TRACKED", nullable=False)
@@ -444,9 +467,16 @@ class Report(Base, TimestampMixin):
     __tablename__ = "reports"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("RPT-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     scan_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     target_url: Mapped[str] = mapped_column(String(1024), nullable=False)
     framework: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -465,12 +495,16 @@ class ManualEvidence(Base, TimestampMixin):
     __tablename__ = "manual_evidence"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("MEV-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
     scan_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("scans.id", ondelete="SET NULL"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     control_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("compliance_controls.id", ondelete="CASCADE"), nullable=False
     )
@@ -494,6 +528,9 @@ class ReviewerComment(Base, TimestampMixin):
     __tablename__ = "reviewer_comments"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("CMT-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     finding_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("findings.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -507,9 +544,13 @@ class ScanSchedule(Base, TimestampMixin):
     __tablename__ = "scan_schedules"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("SCH-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     cron_expression: Mapped[str] = mapped_column(String(64), nullable=False)
     framework_mode: Mapped[str] = mapped_column(String(16), default="both", nullable=False)
     authorization_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -602,12 +643,16 @@ class RevokedToken(Base):
 class SecurityAlert(Base, TimestampMixin):
     __tablename__ = "security_alerts"
     __table_args__ = (
+        Index("ix_alerts_user_status", "user_id", "status"),
         Index("ix_alerts_status_severity", "status", "severity"),
         Index("ix_alerts_fingerprint", "fingerprint"),
         Index("ix_alerts_project_created", "project_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_uuid("ALT-"))
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     project_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
@@ -617,24 +662,29 @@ class SecurityAlert(Base, TimestampMixin):
     finding_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("findings.id", ondelete="SET NULL"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     control_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     framework: Mapped[str] = mapped_column(String(16), default="SECURITY", nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     severity: Mapped[str] = mapped_column(String(24), nullable=False)  # Critical|High|Medium|Low
     category: Mapped[str] = mapped_column(String(64), default="Security Finding", nullable=False)
-    status: Mapped[str] = mapped_column(String(24), default="OPEN", nullable=False)  # OPEN|ACKNOWLEDGED|RESOLVED
+    status: Mapped[str] = mapped_column(String(24), default="OPEN", nullable=False)  # OPEN|ACKNOWLEDGED|IN_PROGRESS|RESOLVED|DISMISSED
+    assigned_to: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    occurrence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     fingerprint: Mapped[str] = mapped_column(String(160), nullable=False)
     related_resource: Mapped[str] = mapped_column(String(1024), default="", nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    dismissed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     history_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
 
 
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
+        Index("ix_notifications_user_read", "user_id", "is_read", "created_at"),
         Index("ix_notifications_read_created", "is_read", "created_at"),
         Index("ix_notifications_type", "notification_type"),
     )
@@ -652,6 +702,7 @@ class Notification(Base):
     alert_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("security_alerts.id", ondelete="CASCADE"), nullable=True
     )
+    is_legacy_unassigned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     notification_type: Mapped[str] = mapped_column(String(48), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)

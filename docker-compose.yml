@@ -9,7 +9,7 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_NAME: ${APP_NAME:-WebCompliance Scanner}
       APP_PROJECT_ROOT: /data
-      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-true}
       ENABLE_OPENAPI_DOCS: ${ENABLE_OPENAPI_DOCS:-true}
       SECURITY_HEADERS_ENABLED: ${SECURITY_HEADERS_ENABLED:-true}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}

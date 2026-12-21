@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
+from app.core.permissions import assert_resource_owner, owner_filter
 from app.database.models import (
     ApplicabilityAssessment,
     AssessmentResult,
@@ -18,6 +19,7 @@ from app.database.models import (
     ManualEvidence,
     Report,
     Scan,
+    User,
 )
 from app.privacy.storage.local_storage import resolve_safe_local_path
 from app.reports.generators.excel_generator import generate_excel_report
@@ -28,6 +30,7 @@ from app.reports.generators.structured_generator import (
 )
 from app.schemas.compliance import ReportGenerateRequest, ReportRecordResponse
 from app.services import notification_service
+from app.services.reset_service import safe_delete_local_files
 
 
 def to_report_response(r: Report) -> ReportRecordResponse:
@@ -47,15 +50,20 @@ def to_report_response(r: Report) -> ReportRecordResponse:
     )
 
 
-def list_reports(db: Session) -> list[ReportRecordResponse]:
-    rows = db.query(Report).order_by(Report.created_at.desc()).all()
+def list_reports(db: Session, *, user: Optional[User] = None) -> list[ReportRecordResponse]:
+    rows = (
+        db.query(Report)
+        .filter(*owner_filter(Report, user))
+        .order_by(Report.created_at.desc())
+        .all()
+    )
     return [to_report_response(r) for r in rows]
 
 
-def get_report(db: Session, report_id: str) -> ReportRecordResponse:
+def get_report(db: Session, report_id: str, *, user: Optional[User] = None) -> ReportRecordResponse:
     row = db.query(Report).filter(Report.id == report_id).first()
-    if not row:
-        raise NotFoundError("Report", report_id)
+    assert_resource_owner(row, user, "Report", report_id)
+    assert row is not None
     return to_report_response(row)
 
 
@@ -64,13 +72,14 @@ def generate_report(
     payload: ReportGenerateRequest,
     *,
     generated_by: str = "Auditor",
+    user: Optional[User] = None,
 ) -> ReportRecordResponse:
     settings = get_settings()
     scan = db.query(Scan).filter(Scan.id == payload.scan_id).first()
-    if not scan:
-        raise NotFoundError("Scan", payload.scan_id)
+    assert_resource_owner(scan, user, "Scan", payload.scan_id)
+    assert scan is not None
 
-    findings_q = db.query(Finding).filter(Finding.scan_id == scan.id)
+    findings_q = db.query(Finding).filter(Finding.scan_id == scan.id, *owner_filter(Finding, user))
     if payload.framework != "BOTH":
         findings_q = findings_q.filter(Finding.framework == payload.framework)
     findings = findings_q.all()
@@ -80,10 +89,10 @@ def generate_report(
         results_q = results_q.filter(AssessmentResult.framework == payload.framework)
     results = results_q.all()
 
-    evidences = db.query(Evidence).filter(Evidence.scan_id == scan.id).all()
+    evidences = db.query(Evidence).filter(Evidence.scan_id == scan.id, *owner_filter(Evidence, user)).all()
     ev_hash_by_ctrl = {e.control_id: e.sha256_digest for e in evidences}
 
-    manual_evidences = db.query(ManualEvidence).all()
+    manual_evidences = db.query(ManualEvidence).filter(*owner_filter(ManualEvidence, user)).all()
     applicability = (
         db.query(ApplicabilityAssessment)
         .filter(ApplicabilityAssessment.id == scan.applicability_id)
@@ -122,6 +131,8 @@ def generate_report(
     )
 
     report = Report(
+        user_id=user.id if user else scan.user_id,
+        project_id=scan.project_id,
         scan_id=scan.id,
         title=title,
         target_url=scan.target_url,
@@ -240,6 +251,7 @@ def generate_report(
 
     db.add(
         AuditLog(
+            user_id=report.user_id,
             actor=generated_by,
             action="REPORT_GENERATED",
             resource_type="report",
@@ -253,6 +265,7 @@ def generate_report(
         title=f"Report Generated: {report.title}",
         message=f"PDF, Excel, JSON, and CSV exports are ready for {scan.domain} ({report.id}).",
         severity="Info",
+        user_id=report.user_id,
         project_id=scan.project_id,
         scan_id=scan.id,
         related_url="/reports",
@@ -266,11 +279,13 @@ def get_report_file_path(
     db: Session,
     report_id: str,
     fmt: Literal["pdf", "xlsx", "json", "csv"],
+    *,
+    user: Optional[User] = None,
 ) -> Path:
     settings = get_settings()
     row = db.query(Report).filter(Report.id == report_id).first()
-    if not row:
-        raise NotFoundError("Report", report_id)
+    assert_resource_owner(row, user, "Report", report_id)
+    assert row is not None
 
     ext_map = {
         "pdf": f"{row.id}.pdf",
@@ -282,3 +297,55 @@ def get_report_file_path(
     if not safe_path.exists():
         raise NotFoundError("Report file", safe_path.name)
     return safe_path
+
+
+def delete_report(db: Session, report_id: str, *, user: Optional[User] = None) -> dict[str, int]:
+    settings = get_settings()
+    row = db.query(Report).filter(Report.id == report_id).first()
+    assert_resource_owner(row, user, "Report", report_id)
+    assert row is not None
+
+    files = [
+        resolve_safe_local_path(settings.resolved_reports_dir, f"{row.id}.{ext}")
+        for ext in ("pdf", "xlsx", "json", "csv")
+    ]
+    db.add(
+        AuditLog(
+            user_id=user.id if user else row.user_id,
+            actor=user.username if user else "auditor",
+            action="REPORT_DELETED",
+            resource_type="report",
+            resource_id=row.id,
+            detail=f"Deleted report {row.id} ({row.title})",
+        )
+    )
+    db.delete(row)
+    db.commit()
+    files_removed, _ = safe_delete_local_files(files, [])
+    return {"deleted_count": 1, "files_removed": files_removed}
+
+
+def delete_all_reports(db: Session, *, user: Optional[User] = None) -> dict[str, int]:
+    settings = get_settings()
+    rows = db.query(Report).filter(*owner_filter(Report, user)).all()
+    files = [
+        resolve_safe_local_path(settings.resolved_reports_dir, f"{r.id}.{ext}")
+        for r in rows
+        for ext in ("pdf", "xlsx", "json", "csv")
+    ]
+    deleted = int(
+        db.query(Report).filter(*owner_filter(Report, user)).delete(synchronize_session=False)
+    )
+    db.add(
+        AuditLog(
+            user_id=user.id if user else None,
+            actor=user.username if user else "auditor",
+            action="ALL_REPORTS_DELETED",
+            resource_type="report",
+            resource_id=user.id if user else "",
+            detail=f"Deleted {deleted} report(s)",
+        )
+    )
+    db.commit()
+    files_removed, _ = safe_delete_local_files(files, [])
+    return {"deleted_count": deleted, "files_removed": files_removed}

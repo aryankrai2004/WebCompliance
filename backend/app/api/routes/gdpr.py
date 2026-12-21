@@ -4,10 +4,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.compliance.gdpr.controls import GDPR_CONTROLS
-from app.core.exceptions import NotFoundError
-from app.core.permissions import get_optional_current_user
+from app.core.permissions import assert_resource_owner, get_optional_current_user, owner_filter
 from app.database.database import get_db
-from app.database.models import AssessmentResult, ConsentTestResult, GdprTrackerObservation, Scan
+from app.database.models import AssessmentResult, ConsentTestResult, GdprTrackerObservation, Scan, User
 from app.schemas.compliance import (
     ConsentTestSummaryResponse,
     GdprAssessmentResponse,
@@ -24,18 +23,20 @@ _GDPR_SCOPE_DISCLAIMER = (
 )
 
 
-def _build_gdpr_payload(db: Session, scan_id: str | None = None) -> GdprAssessmentResponse:
-    target_scan = (
-        db.query(Scan).filter(Scan.id == scan_id).first()
-        if scan_id
-        else db.query(Scan)
-        .filter(Scan.status == "COMPLETED", Scan.frameworks.in_(["GDPR", "BOTH"]))
-        .order_by(Scan.completed_at.desc())
-        .first()
-    )
-
-    if scan_id and not target_scan:
-        raise NotFoundError("Scan", scan_id)
+def _build_gdpr_payload(
+    db: Session, user: User | None = None, scan_id: str | None = None
+) -> GdprAssessmentResponse:
+    if scan_id:
+        target_scan = assert_resource_owner(
+            db.query(Scan).filter(Scan.id == scan_id).first(), user, "Scan", scan_id
+        )
+    else:
+        target_scan = (
+            db.query(Scan)
+            .filter(*owner_filter(Scan, user), Scan.status == "COMPLETED", Scan.frameworks.in_(["GDPR", "BOTH"]))
+            .order_by(Scan.completed_at.desc())
+            .first()
+        )
 
     results_by_ctrl: dict[str, AssessmentResult] = {}
     trackers_out: list[GdprTrackerResponse] = []
@@ -121,14 +122,14 @@ def _build_gdpr_payload(db: Session, scan_id: str | None = None) -> GdprAssessme
 @router.get("/compliance/gdpr", response_model=GdprAssessmentResponse)
 def get_compliance_gdpr(
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> GdprAssessmentResponse:
-    return _build_gdpr_payload(db)
+    return _build_gdpr_payload(db, user=user)
 
 
 @router.get("/gdpr/controls")
 def list_gdpr_controls(
-    _user=Depends(get_optional_current_user),
+    _user: User | None = Depends(get_optional_current_user),
 ) -> list[dict[str, object]]:
     return [
         {
@@ -148,15 +149,15 @@ def list_gdpr_controls(
 @router.get("/gdpr/assessments", response_model=GdprAssessmentResponse)
 def get_gdpr_assessments(
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> GdprAssessmentResponse:
-    return _build_gdpr_payload(db)
+    return _build_gdpr_payload(db, user=user)
 
 
 @router.get("/gdpr/assessments/{scan_id}", response_model=GdprAssessmentResponse)
 def get_gdpr_assessment_by_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user=Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> GdprAssessmentResponse:
-    return _build_gdpr_payload(db, scan_id=scan_id)
+    return _build_gdpr_payload(db, user=user, scan_id=scan_id)

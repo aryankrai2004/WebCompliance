@@ -15,9 +15,9 @@ router = APIRouter(prefix="/settings", tags=["Settings"])
 @router.get("", response_model=AppSettingsSchema)
 def get_settings(
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> AppSettingsSchema:
-    return settings_service.get_workspace_settings(db)
+    return settings_service.get_workspace_settings(db, user=user)
 
 
 @router.put("", response_model=AppSettingsSchema)
@@ -27,4 +27,4 @@ def update_settings(
     user: User | None = Depends(get_optional_current_user),
 ) -> AppSettingsSchema:
     actor = user.username if user else "auditor"
-    return settings_service.save_workspace_settings(db, payload, actor=actor)
+    return settings_service.save_workspace_settings(db, payload, actor=actor, user=user)

@@ -15,9 +15,9 @@ router = APIRouter(prefix="/projects", tags=["Projects"])
 @router.get("", response_model=list[ProjectResponse])
 def list_projects(
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[ProjectResponse]:
-    return project_service.list_projects(db)
+    return project_service.list_projects(db, user=user)
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
@@ -27,16 +27,16 @@ def create_project(
     user: User | None = Depends(get_optional_current_user),
 ) -> ProjectResponse:
     actor = user.username if user else "auditor"
-    return project_service.create_project(db, payload, actor=actor)
+    return project_service.create_project(db, payload, actor=actor, user=user)
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 def get_project(
     project_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> ProjectResponse:
-    return project_service.get_project(db, project_id)
+    return project_service.get_project(db, project_id, user=user)
 
 
 @router.put("/{project_id}", response_model=ProjectResponse)
@@ -47,7 +47,7 @@ def update_project(
     user: User | None = Depends(get_optional_current_user),
 ) -> ProjectResponse:
     actor = user.username if user else "auditor"
-    return project_service.update_project(db, project_id, payload, actor=actor)
+    return project_service.update_project(db, project_id, payload, actor=actor, user=user)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -57,4 +57,4 @@ def delete_project(
     user: User | None = Depends(get_optional_current_user),
 ) -> None:
     actor = user.username if user else "auditor"
-    project_service.delete_project(db, project_id, actor=actor)
+    project_service.delete_project(db, project_id, actor=actor, user=user)

@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 14
     cookie_secure: bool = False
     cookie_samesite: str = "lax"
-    auth_required: bool = False  # Can be enabled via AUTH_REQUIRED=true; local user tokens/cookies supported either way
+    auth_required: bool = True  # Multi-user isolation enforced by default; tests can explicitly override in conftest.py
     login_max_attempts: int = 5
     login_window_seconds: int = 300
     login_lockout_seconds: int = 300
@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     scanner_rate_limit_rps: float = 4.0
     max_http_response_bytes: int = 2_000_000
     api_rate_limit_per_minute: int = 180
+    alert_on_medium_findings: bool = True
+    alert_on_low_findings: bool = False
     retention_days: int = 90
 
     @model_validator(mode="after")

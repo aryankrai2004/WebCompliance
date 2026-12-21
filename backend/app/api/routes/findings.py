@@ -26,10 +26,11 @@ def list_findings(
     status: Optional[str] = None,
     search: Optional[str] = None,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[FindingResponse]:
     return findings_service.list_findings(
         db,
+        user=user,
         scan_id=scan_id,
         framework=framework,
         severity=severity,
@@ -38,13 +39,22 @@ def list_findings(
     )
 
 
+@router.delete("")
+def delete_all_findings(
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_current_user),
+) -> dict[str, int]:
+    actor = user.username if user else "auditor"
+    return findings_service.delete_findings_and_evidence(db, user=user, actor=actor)
+
+
 @router.get("/{finding_id}", response_model=FindingResponse)
 def get_finding(
     finding_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> FindingResponse:
-    return findings_service.get_finding(db, finding_id)
+    return findings_service.get_finding(db, finding_id, user=user)
 
 
 @router.patch("/{finding_id}", response_model=FindingResponse)
@@ -56,7 +66,7 @@ def update_finding(
 ) -> FindingResponse:
     actor = user.username if user else "auditor"
     return findings_service.update_finding_status(
-        db, finding_id, payload.lifecycle_status, actor=actor
+        db, finding_id, payload.lifecycle_status, user=user, actor=actor
     )
 
 
@@ -64,18 +74,18 @@ def update_finding(
 def get_finding_evidence(
     finding_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[dict[str, str]]:
-    return findings_service.list_finding_evidence(db, finding_id)
+    return findings_service.list_finding_evidence(db, finding_id, user=user)
 
 
 @router.get("/{finding_id}/comments")
 def list_comments(
     finding_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[dict[str, str]]:
-    return findings_service.list_reviewer_comments(db, finding_id)
+    return findings_service.list_reviewer_comments(db, finding_id, user=user)
 
 
 @router.post("/{finding_id}/comments", status_code=status.HTTP_201_CREATED)
@@ -83,10 +93,10 @@ def add_comment(
     finding_id: str,
     payload: ReviewerCommentCreateRequest,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> dict[str, str]:
     return findings_service.add_reviewer_comment(
-        db, finding_id, payload.author_name, payload.comment
+        db, finding_id, payload.author_name, payload.comment, user=user
     )
 
 
@@ -94,6 +104,6 @@ def add_comment(
 def get_finding_history(
     finding_id: str,
     db: Session = Depends(get_db),
-    _user: User | None = Depends(get_optional_current_user),
+    user: User | None = Depends(get_optional_current_user),
 ) -> list[dict[str, str]]:
-    return findings_service.list_finding_history(db, finding_id)
+    return findings_service.list_finding_history(db, finding_id, user=user)
