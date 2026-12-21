@@ -4,11 +4,17 @@ Settings are loaded from `.env` at the repository root (or environment variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `APP_ENV` | `development` | Set to `production` to enforce strict `JWT_SECRET_KEY` validation. |
-| `AUTH_REQUIRED` | `false` | Require Bearer JWT authentication across workspace API routes when `true`. |
+| `ENVIRONMENT` / `APP_ENV` | `development` | Set to `production` to enforce strict `JWT_SECRET_KEY` validation and disable CORS dev diagnostics. |
+| `AUTH_REQUIRED` | `true` | Require Bearer JWT / cookie authentication across workspace API routes when `true`. |
 | `ENABLE_OPENAPI_DOCS` | `true` | Toggle `/api/v1/openapi.json` and `/api/v1/docs`. |
 | `SECURITY_HEADERS_ENABLED` | `true` | Emit `nosniff`, `X-Frame-Options`, `Referrer-Policy`, and `no-store` headers. |
-| `CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Comma-separated allowed browser origins. |
+| `FRONTEND_URL` | `http://localhost:5173` | Active frontend origin (used by Vite `allowedHosts` and FastAPI CORS). |
+| `BACKEND_URL` | `http://127.0.0.1:8000` | Backend base URL reference. |
+| `CORS_ALLOWED_ORIGINS` / `CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Comma-separated explicitly permitted origins (never `*`). |
+| `ALLOW_LOCAL_DEV_ORIGINS` | `true` | Automatically allows local `localhost`/`127.0.0.1` ports when `APP_ENV != production`. |
+| `ALLOW_DYNAMIC_NGROK_ORIGINS` | `false` | Optional controlled HTTPS-only `ngrok-free.dev`/`ngrok.io` regex in non-production. |
+| `TRUSTED_PROXY_IPS` | `127.0.0.1,::1` | Proxy peer IPs trusted for `X-Forwarded-Proto` / `X-Forwarded-For`. |
+| `CORS_DIAGNOSTICS_ENABLED` | `true` | Log rejected `OPTIONS` preflight origin/headers safely outside production. |
 | `WORKER_MODE` | `embedded` | `embedded` runs scan jobs in FastAPI; `external` delegates to `worker/run_worker.py`. |
 | `SCHEDULER_ENABLED` | `true` | Enable APScheduler recurring scan loop (`false` on API when external worker runs it). |
 | `JWT_SECRET_KEY` | Random ephemeral or `.env` | Must be `>=32` non-placeholder characters when `APP_ENV=production`. |

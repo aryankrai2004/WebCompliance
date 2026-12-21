@@ -88,9 +88,22 @@ def _format_iso(dt: Optional[datetime]) -> Optional[str]:
     return _ensure_utc(dt).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _is_trusted_proxy(request: Optional[Request]) -> bool:
+    if request is None or not request.client or not request.client.host:
+        return False
+    settings = get_settings()
+    return request.client.host in settings.trusted_proxy_ip_set
+
+
 def _extract_client_ip(request: Optional[Request]) -> str:
     if request is None:
         return "127.0.0.1"
+    if _is_trusted_proxy(request):
+        xff = request.headers.get("X-Forwarded-For", "")
+        if xff:
+            first_hop = xff.split(",")[0].strip()
+            if first_hop:
+                return first_hop[:64]
     if request.client and request.client.host:
         return request.client.host[:64]
     return "127.0.0.1"
@@ -196,9 +209,33 @@ def _should_use_secure_cookie(request: Optional[Request]) -> bool:
     if request is not None:
         if request.url.scheme == "https":
             return True
-        if request.headers.get("X-Forwarded-Proto", "").lower() == "https":
+        if _is_trusted_proxy(request) and request.headers.get("X-Forwarded-Proto", "").lower() == "https":
             return True
     return False
+
+
+def _resolve_cookie_policy(request: Optional[Request]) -> tuple[bool, str]:
+    """Return (secure, samesite) compatible with both same-origin Vite proxy and dual HTTPS ngrok tunnels."""
+    settings = get_settings()
+    secure = _should_use_secure_cookie(request)
+    samesite = settings.cookie_samesite if settings.cookie_samesite in {"lax", "strict", "none"} else "lax"
+
+    if request is not None and secure:
+        origin = request.headers.get("Origin", "").strip().rstrip("/").lower()
+        target_host = (
+            (request.headers.get("X-Forwarded-Host") if _is_trusted_proxy(request) else None)
+            or request.headers.get("Host")
+            or ""
+        ).strip().lower()
+        if origin and target_host:
+            origin_host = origin.split("://", 1)[-1].split("/", 1)[0]
+            if origin_host != target_host and samesite == "lax":
+                # Cross-origin HTTPS (e.g., separate frontend/backend ngrok tunnels) requires SameSite=None; Secure
+                samesite = "none"
+
+    if samesite == "none":
+        secure = True
+    return secure, samesite
 
 
 def set_auth_cookies(
@@ -209,8 +246,7 @@ def set_auth_cookies(
     request: Optional[Request] = None,
 ) -> None:
     settings = get_settings()
-    secure = _should_use_secure_cookie(request)
-    samesite = settings.cookie_samesite if settings.cookie_samesite in {"lax", "strict", "none"} else "lax"
+    secure, samesite = _resolve_cookie_policy(request)
     access_max_age = settings.access_token_expire_minutes * 60
     refresh_max_age = settings.refresh_token_expire_days * 86400
 

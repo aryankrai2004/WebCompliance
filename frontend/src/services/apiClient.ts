@@ -24,7 +24,8 @@ const useMockEnv =
   typeof import.meta !== 'undefined' &&
   String(import.meta.env?.VITE_USE_MOCK_DATA ?? '').toLowerCase() === 'true';
 
-const configuredBaseUrl = rawBaseUrl === '/' ? '' : rawBaseUrl.replace(/\/+$/, '');
+const trimmedBase = rawBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+const configuredBaseUrl = rawBaseUrl === '/' ? '' : trimmedBase;
 
 export const apiConfig: ApiClientConfig = {
   baseUrl: configuredBaseUrl,
