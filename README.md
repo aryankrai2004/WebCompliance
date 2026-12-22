@@ -123,3 +123,12 @@ npm run build
 
 - Contributions welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
+
+# Backend (if restarting manually)
+C:\HIPAA\scripts\development\start_backend.ps1
+
+# Frontend (if restarting manually)
+C:\HIPAA\scripts\development\start_frontend.ps1
+
+# Expose frontend + proxied /api through ngrok
+ngrok http 5173
